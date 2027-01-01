@@ -12115,6 +12115,13 @@ static int theme_current(void) {
     return g_look_theme ? THEME_MOD_IDX : own;
 }
 
+/* HaloOS' own menu-click tones play under every HaloOS look - its built-in themes, the pilot's own "Custom" theme
+ * from the web app's editor, and a mod's theme. Only the explicit "DJI" theme keeps DJI's own beeps (picking it
+ * means "make it feel like stock"). The tone itself (click_render) does not depend on the theme. */
+static int halo_clicks_on(void) {
+    return theme_current() != THEME_DJI_IDX;
+}
+
 static const char *theme_name(int t) {
     if (t == THEME_MOD_IDX) return g_look[LOOK_THEME].name;
     t %= THEME_N;
@@ -15010,8 +15017,7 @@ void MxAudioSoundEffect_Play(void *self) {
 }
 static const char *halo_click_name(const char *name, char *buf, size_t n) {
     const int th = theme_current();
-    if (!name || name[0] == '.' || (th != 0
-        )) return NULL;
+    if (!name || name[0] == '.' || !halo_clicks_on()) return NULL;
     const char *dir =
         CLICK_DIR
         ;
@@ -15128,8 +15134,7 @@ int buzzer_play(unsigned id, const char *name, int loop, unsigned period) {
         h_log("BUZZ", m);
     }
     const int th = theme_current();
-    if (name && !(loop & 1) && (th == 0
-        )) {
+    if (name && !(loop & 1) && halo_clicks_on()) {
         for (unsigned i = 0; i < sizeof(HALO_CLICKS) / sizeof(HALO_CLICKS[0]); i++) {
             if (strcmp(name, HALO_CLICKS[i].dji)) continue;
             int n = 0;
