@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "serial": 2027010122,
+  "serial": 2027010124,
   "date": "2027-01-01",
   "reviewers": [
     "shambler123",
@@ -41,15 +41,13 @@
       "reviewed_by": [
         "shambler123"
       ],
-      "files_sha256": "cd8b42041502013ac7b50796e01f890430e8c918d89817a988b062b0258736b2",
+      "files_sha256": "673c0d3a28c3c0b9ec2e5a60f227d19b671e883bc8149e8389e154f46cebe1a4",
       "tested_on": [
-        "Goggles 2, HaloOS 0.9.206"
+        "Goggles Integra v01.11, HaloOS 0.9.206"
       ],
       "built_by": "github-actions",
       "built_with": "Android NDK r25b: aarch64-linux-android28-clang -O2 -Wall -o panel_clock panel_clock.c",
-      "author_key": "037175b652492ccaa859d1731b10d602ce17e21a3012722c34e37a50c3170d8a",
-      "source": "https://github.com/unRealityWorks/halo-mod-panel-clock",
-      "commit": "2b152fdec1bdd17b20482192c4d784fc364ce981"
+      "author_key": "5d0ef3e9dac86e15d1594feca84b609d2915e68e1df7a4cd0bb24567e28846e3"
     },
     {
       "id": "session_timer",
