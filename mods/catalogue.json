@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "serial": 2027010123,
+  "serial": 2027010124,
   "date": "2027-01-01",
   "reviewers": [
     "shambler123",
@@ -38,9 +38,13 @@
       "id": "panel_clock",
       "status": "active",
       "reason": "",
-      "reviewed_by": [],
-      "files_sha256": "",
-      "tested_on": [],
+      "reviewed_by": [
+        "shambler123"
+      ],
+      "files_sha256": "673c0d3a28c3c0b9ec2e5a60f227d19b671e883bc8149e8389e154f46cebe1a4",
+      "tested_on": [
+        "Goggles Integra v01.11, HaloOS 0.9.206"
+      ],
       "built_by": "github-actions",
       "built_with": "Android NDK r25b: aarch64-linux-android28-clang -O2 -Wall -o panel_clock panel_clock.c",
       "author_key": "5d0ef3e9dac86e15d1594feca84b609d2915e68e1df7a4cd0bb24567e28846e3"
