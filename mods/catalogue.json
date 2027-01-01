@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "serial": 2027010120,
+  "serial": 2027010122,
   "date": "2027-01-01",
   "reviewers": [
     "shambler123",
@@ -58,13 +58,11 @@
       "reviewed_by": [
         "shambler123"
       ],
-      "files_sha256": "396e7a91cc8fdb6fa90a4f17259cdeabc36064269ca80367edb83e831071edb0",
+      "files_sha256": "2e71a1ddbac91e0e6680ef4d94f4c874e3ea9490664c862d0dc651fbf5fc51bc",
       "tested_on": [
-        "Goggles 2, HaloOS 0.9.206"
+        "Goggles Integra v01.11, HaloOS 0.9.206"
       ],
-      "author_key": "037175b652492ccaa859d1731b10d602ce17e21a3012722c34e37a50c3170d8a",
-      "source": "https://github.com/unRealityWorks/halo-mod-session-timer",
-      "commit": "f327696baaeb43e92db0deee366d9a0cfb65536f"
+      "author_key": "5d0ef3e9dac86e15d1594feca84b609d2915e68e1df7a4cd0bb24567e28846e3"
     }
   ]
 }
