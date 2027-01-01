@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "serial": 2027010123,
+  "serial": 2027010122,
   "date": "2027-01-01",
   "reviewers": [
     "shambler123",
@@ -55,9 +55,13 @@
       "id": "session_timer",
       "status": "active",
       "reason": "",
-      "reviewed_by": [],
-      "files_sha256": "",
-      "tested_on": [],
+      "reviewed_by": [
+        "shambler123"
+      ],
+      "files_sha256": "2e71a1ddbac91e0e6680ef4d94f4c874e3ea9490664c862d0dc651fbf5fc51bc",
+      "tested_on": [
+        "Goggles Integra v01.11, HaloOS 0.9.206"
+      ],
       "author_key": "5d0ef3e9dac86e15d1594feca84b609d2915e68e1df7a4cd0bb24567e28846e3"
     }
   ]
