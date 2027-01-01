@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT. AirDVR: what the browser shows. It loads nothing from anywhere but the goggles. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recordings on the goggles</title>
+<link rel="icon" href="data:,">
+<style>
+:root { color-scheme: dark; --bg: #0a1014; --row: #121b21; --line: #223039; --fg: #e5f2ee; --dim: #93a8a5; --mint: #7df5d6; --warn: #ffb86b }
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.45 system-ui, sans-serif }
+main { max-width: 860px; margin: 0 auto; padding: 24px 16px 96px }
+h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px }
+p { margin: 0; color: var(--dim) }
+button, a.b { font: inherit; font-weight: 600; min-height: 44px; padding: 9px 18px; border-radius: 10px; border: 1px solid var(--line);
+  background: transparent; color: var(--fg); cursor: pointer; text-decoration: none; display: inline-block; text-align: center }
+button.main, a.main { background: var(--mint); border-color: var(--mint); color: #06231c }
+button:disabled { opacity: .45; cursor: default }
+:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px }
+form { max-width: 340px; margin: 12vh auto 0 }
+label { display: block; margin: 20px 0 8px }
+#code { width: 100%; font-size: 32px; letter-spacing: .3em; text-align: center; padding: 12px 0 12px .3em; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--row); color: var(--fg); font-variant-numeric: tabular-nums; margin-bottom: 12px }
+form button { width: 100% }
+.note { min-height: 24px; margin-top: 12px; color: var(--warn) }
+#state { margin: 16px 0 0; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--warn); color: var(--warn) }
+ul { list-style: none; margin: 20px 0 0; padding: 0; display: grid; gap: 10px }
+li { display: grid; grid-template-columns: 24px 160px 1fr auto; gap: 14px; align-items: center; background: var(--row); border-radius: 12px; padding: 10px 14px }
+li input { width: 22px; height: 22px; accent-color: var(--mint); margin: 0 }
+.pic { display: block; width: 160px; aspect-ratio: 16/9; border: 0; padding: 0; min-height: 0; border-radius: 8px; overflow: hidden; background: #1b272e; position: relative }
+.pic img { width: 100%; height: 100%; object-fit: cover; display: block }
+.pic span { position: absolute; right: 6px; bottom: 6px; padding: 1px 7px; border-radius: 6px; background: #000a; font-size: 13px; font-variant-numeric: tabular-nums }
+.name { font-weight: 600; overflow-wrap: anywhere }
+.what { color: var(--dim); font-size: 14px }
+#bar { position: fixed; inset: auto 0 0; background: #0a1014f2; border-top: 1px solid var(--line); padding: 12px 16px calc(12px + env(safe-area-inset-bottom)) }
+#bar div { max-width: 828px; margin: auto; display: flex; gap: 12px; align-items: center; justify-content: space-between }
+dialog { border: 0; padding: 0; background: #000; color: var(--fg); width: min(96vw, 1100px); border-radius: 12px; overflow: hidden }
+dialog::backdrop { background: #000c }
+video { display: block; width: 100%; max-height: 78vh; background: #000 }
+.under { display: flex; gap: 12px; justify-content: space-between; align-items: center; padding: 12px 14px; background: var(--row) }
+[hidden] { display: none !important }
+@media (max-width: 620px) {
+  li { grid-template-columns: 24px 112px 1fr; gap: 10px 12px }
+  .pic { width: 112px }
+  li > a { grid-column: 1 / -1 }
+}
+</style>
+<main>
+  <form id="ask" hidden>
+    <h1>Recordings on the goggles</h1>
+    <label for="code">The six digits on the goggles' screen</label>
+    <input id="code" inputmode="numeric" autocomplete="off" maxlength="7" autofocus>
+    <button class="main">Open</button>
+    <p class="note" id="wrong" role="alert"></p>
+  </form>
+  <section id="films" hidden>
+    <h1>Recordings on the goggles</h1>
+    <p id="sum"></p>
+    <p id="state" role="status" hidden></p>
+    <ul id="list"></ul>
+  </section>
+</main>
+<div id="bar" hidden><div><span id="picked"></span><button class="main" id="get">Download</button></div></div>
+<dialog id="show"><video id="video" controls playsinline></video>
+  <div class="under"><span id="title"></span><button id="close">Close</button></div></dialog>
+<script>
+'use strict';
+const $ = id => document.getElementById(id), picked = new Set();
+let films = [], drawn = '', timer = 0;
+const size = n => n >= 1e9 ? (n / 1e9).toFixed(1) + '\u00a0GB' : n >= 1e6 ? Math.round(n / 1e6) + '\u00a0MB' : Math.max(1, Math.round(n / 1e3)) + '\u00a0kB';
+const time = s => (s >= 3600 ? Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') : Math.floor(s / 60)) + ':' + String(s % 60).padStart(2, '0');
+const make = (tag, set, ...inside) => { const e = Object.assign(document.createElement(tag), set); e.append(...inside); return e; };
+const file = p => p.slice(p.indexOf('/') + 1);
+const link = (kind, f) => '/' + kind + '/' + f.p + '?' + f.s;      // the size: another card may have another film of this name
+
+function view(which) { $('ask').hidden = which !== 'ask'; $('films').hidden = which !== 'films'; if (which === 'ask') { $('bar').hidden = true; $('code').focus(); } }
+function state(text) { $('state').textContent = text; $('state').hidden = !text; }
+
+function bar() {
+  const chosen = films.filter(f => picked.has(f.p));
+  $('bar').hidden = !chosen.length;
+  $('picked').textContent = chosen.length + (chosen.length === 1 ? ' film, ' : ' films, ') + size(chosen.reduce((n, f) => n + f.s, 0));
+}
+function row(f) {
+  const good = f.w !== 0, name = file(f.p);
+  const box = make('input', { type: 'checkbox', checked: picked.has(f.p), disabled: !good, ariaLabel: 'Choose ' + name });
+  box.onchange = () => { box.checked ? picked.add(f.p) : picked.delete(f.p); bar(); };
+  const pic = make('button', { className: 'pic', type: 'button', disabled: !good, ariaLabel: 'Watch ' + name });
+  if (f.j) pic.append(make('img', { src: link('t', f), loading: 'lazy', alt: '' }));
+  if (f.d) pic.append(make('span', { textContent: time(f.d) }));
+  pic.onclick = () => { $('title').textContent = name; $('video').src = link('v', f); $('show').showModal(); $('video').play().catch(() => {}); };
+  const what = [f.t, size(f.s), good ? '' : 'never finished, cannot be played'].filter(Boolean).join(' · ');
+  const text = make('div', {}, make('div', { className: 'name', textContent: name }), make('div', { className: 'what', textContent: what }));
+  return make('li', {}, box, pic, text, good ? make('a', { className: 'b', href: link('f', f), download: name, textContent: 'Download' }) : '');
+}
+function draw(d) {
+  films = d.films;
+  for (const p of picked) if (!films.some(f => f.p === p && f.w)) picked.delete(p);
+  const now = JSON.stringify(films);
+  if (now !== drawn) { drawn = now; $('list').replaceChildren(...films.map(row)); }
+  $('sum').textContent = films.length ? films.length + (films.length === 1 ? ' film, ' : ' films, ') + size(films.reduce((n, f) => n + f.s, 0))
+    : d.resting ? 'There are no recordings on the card.' : '';
+  state(d.resting ? '' : 'The goggles are looking at the card or writing to it. Films can be opened in a moment.');
+  bar();
+}
+async function look() {
+  clearTimeout(timer);
+  let next = 10000;
+  try {
+    const r = await fetch('/list', { signal: AbortSignal.timeout(20000) });
+    if (r.status === 401) { view('ask'); return; }
+    if (!r.ok) throw 0;
+    const d = await r.json();
+    view('films');
+    draw(d);
+    if (d.more) next = 300; else if (!d.resting) next = 2000;
+  } catch (e) {
+    view('films');
+    state('The goggles do not answer. Is sharing still on, and is this device on the same Wi-Fi?');
+    next = 5000;
+  }
+  timer = setTimeout(look, next);
+}
+$('ask').onsubmit = async e => {
+  e.preventDefault();
+  $('wrong').textContent = '';
+  try {
+    const r = await fetch('/login', { method: 'POST', body: $('code').value.replace(/\D/g, '') });
+    if (r.ok) { $('code').value = ''; look(); }
+    else { $('wrong').textContent = await r.text(); $('code').select(); }
+  } catch (e) { $('wrong').textContent = 'The goggles do not answer. Is sharing still on?'; }
+};
+$('get').onclick = async () => {
+  // one after the other into the browser's own list of downloads; it asks once whether this page may start several
+  $('get').disabled = true;
+  for (const f of films.filter(f => picked.has(f.p))) {
+    make('a', { href: link('f', f), download: file(f.p) }).click();
+    await new Promise(r => setTimeout(r, 700));
+  }
+  $('get').disabled = false;
+};
+$('close').onclick = () => $('show').close();
+$('show').onclose = () => { $('video').removeAttribute('src'); $('video').load(); };
+look();
+</script>
+</html>

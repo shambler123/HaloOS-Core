@@ -1,0 +1,3 @@
+# halo_adb runtime deps. pyusb is only needed for live device I/O (adb_connection);
+# the wire/frame codecs and the offline test suite need nothing beyond the stdlib.
+pyusb>=1.2.1

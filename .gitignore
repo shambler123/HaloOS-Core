@@ -1,0 +1,35 @@
+# build output of plugins/halo_os/sync_to_apps.sh: never commit binaries or generated headers
+plugins/halo_os/halo_os.so
+plugins/halo_os/fb_receiver
+plugins/halo_os/mdc_tap
+plugins/halo_os/mdc_inject
+plugins/halo_os/halo_analog_scan
+plugins/halo_os/halo_p1_video
+plugins/halo_os/halo_neo_ble.so
+plugins/halo_os/halo_link_ble.so
+plugins/halo_os/halo_linkd
+plugins/halo_os/halo_omx_shim.so
+plugins/halo_os/halo_headtrack
+plugins/halo_os/halo_music
+plugins/halo_os/halo_hdmi
+plugins/halo_os/halo_modtool
+plugins/halo_os/halo_get
+plugins/halo_os/*_bin.h
+plugins/halo_os/*_sh.h
+plugins/halo_os/halo_wa521_icon.h
+plugins/halo_os/halo_fpvos_icon.h
+plugins/halo_os/halo_analog_icon.h
+plugins/halo_os/third_party/libjpeg-turbo/.build/
+
+# general
+build/
+.gradle/
+local.properties
+__pycache__/
+*.pyc
+*.so
+*.apk
+*.img
+*.bin
+.DS_Store
+.idea/

@@ -1,0 +1,622 @@
+The simulated phone for the g2rehost simulator (tests/bt_phone_vm.py needs it). Our own code, written from the Bluetooth
+specifications. To use it, in a copy of g2rehost (src + tools):
+    patch -p1 < bt_phone_sim.patch
+    G2_BASE_INITRD=~/Documents/g2rehost/work/initramfs.cpio.gz bash tools/btsim_build.sh      # -> work/btsim/initramfs.cpio.gz
+    G2_INITRD=<that file> G2_AUDIODEV=none G2_INSTANCE=btph G2_ADB_PORT=6553 tools/g2rehost.sh boot
+Commands of the phone (neo/bt_cmd): phone on | off | pair | connect | disconnect | drop | forget | play | pause | fault NAME VALUE | faults off;
+state in neo/bt_state. With an empty file neo/bt_snoop.on the chip's traffic is written to neo/bt.snoop (for Wireshark).
+
+diff --git a/src/g2bt.c b/src/g2bt.c
+index d7f8975..847e51c 100644
+--- a/src/g2bt.c
++++ b/src/g2bt.c
+@@ -65,6 +65,17 @@ static void phone_state(const char *fmt, ...)
+     lg("phone: %s\n", b);
+ }
+ 
++/* every packet of the chip in btsnoop format, for Wireshark: when NEO_DIR/bt_snoop.on is there at the start -> NEO_DIR/bt.snoop */
++static FILE *bt_snoop_f;
++static void bt_snoop(int from_chip, const uint8_t *p, size_t n)
++{
++    if (!bt_snoop_f || !n) return;
++    struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts); uint64_t t = 0x00dcddb30f2f8000ull + (uint64_t)ts.tv_sec * 1000000 + (uint64_t)ts.tv_nsec / 1000;
++    uint32_t v[4] = { (uint32_t)n, (uint32_t)n, (uint32_t)(from_chip | (p[0] == 1 || p[0] == 4) << 1), 0 }; uint8_t h[24];
++    for (int i = 0; i < 4; i++) for (int k = 0; k < 4; k++) h[4 * i + k] = (uint8_t)(v[i] >> (24 - 8 * k));
++    for (int k = 0; k < 8; k++) h[16 + k] = (uint8_t)(t >> (56 - 8 * k));
++    fwrite(h, 1, 24, bt_snoop_f); fwrite(p, 1, n, bt_snoop_f); fflush(bt_snoop_f);
++}
+ static uint8_t bt_oq[65536]; static size_t bt_noq;                      /* what the pty did not take yet: packets stay whole */
+ static void bt_flush(void)
+ {
+@@ -75,7 +86,7 @@ static void bt_flush(void)
+ static void bt_send(const uint8_t *p, size_t n)
+ {
+     if (B.fd < 0) return;
+-    bt_flush();
++    bt_snoop(1, p, n); bt_flush();
+     ssize_t k = bt_noq ? 0 : write(B.fd, p, n);
+     if (k < 0) { if (errno != EAGAIN) { lg("bt: write: %s\n", strerror(errno)); return; } k = 0; }
+     if ((size_t)k == n) return;
+@@ -528,6 +539,7 @@ static void bt_in(void)
+         else if (t == 0x03) { if (B.nin < 4) break; need = 4 + B.in[3]; }  /* voice */
+         else { memmove(B.in, B.in + 1, --B.nin); continue; }             /* resync */
+         if (B.nin < need) break;
++        bt_snoop(0, B.in, need);
+         if (t == 0x01) hci_cmd(get16(B.in + 1), B.in + 4, B.in[3]);
+         else if (t == 0x03) btc_sco(B.in + 1, need - 1);
+         else acl_in(B.in + 1, need - 1);
+@@ -557,6 +569,7 @@ static int bt_init(void)
+     if (symlink(name, BT_TTY)) { lg("bt: %s -> %s: %s\n", BT_TTY, name, strerror(errno)); close(m); close(s); return -1; }
+     fcntl(m, F_SETFL, fcntl(m, F_GETFL) | O_NONBLOCK);
+     B.fd = m; btc_init();
++    if (!access(NEO_DIR "/bt_snoop.on", F_OK) && (bt_snoop_f = fopen(NEO_DIR "/bt.snoop", "we"))) { fwrite("btsnoop\0\0\0\0\1\0\0\3\352", 1, 16, bt_snoop_f); lg("bt: packets go to bt.snoop\n"); }
+     lg("bt: Bluetooth controller on %s (-> %s)\n", BT_TTY, name);
+     return m;
+ }
+diff --git a/src/g2bt_classic.c b/src/g2bt_classic.c
+index ba809c3..5c94242 100644
+--- a/src/g2bt_classic.c
++++ b/src/g2bt_classic.c
+@@ -3,6 +3,7 @@
+  * a mistake there shows up here (docs/E3.md "Classic Bluetooth"):
+  *   headphones "Sim Headphones": A2DP sink (SBC), AVRCP
+  *   mic        "Sim Mic":        HFP hands-free unit (CVSD + mSBC) or, with fault hsp, an HSP headset
++ *   phone      "Sim Phone":      A2DP source (SBC), AVRCP target: g2bt_phone.c
+  * Both answer the goggles and connect to them by themselves (switched on after a pairing, or "connect").
+  *
+  * Files in NEO_DIR:
+@@ -27,7 +28,7 @@
+ #define SEID_AAC 1                      /* the headphones' stream endpoints (AAC only with fault aac: a decoy) */
+ #define SEID_SBC 5
+ 
+-enum { HP, MIC, NPEER };
++enum { HP, MIC, PHONE, NPEER };
+ enum { L_NONE, L_ASK, L_UP, L_LOST };                       /* link: none, connection request at the goggles, up, out of range */
+ enum { A_NONE, A_KEY, A_IOCAP, A_CONFIRM, A_PIN, A_BUSY };  /* authentication: what the host has to answer */
+ enum { R_SDP, R_SDPC, R_AVSIG, R_AVMEDIA, R_AVCTP, R_RFCOMM };
+@@ -35,7 +36,8 @@ enum { C_FREE, C_ASK, C_CONF, C_OPEN, C_CLOSE };
+ enum { AV_IDLE, AV_CONF, AV_OPEN, AV_STREAM };
+ static const char *const AVST[] = { "idle", "configured", "open", "streaming" };
+ 
+-enum { F_REFUSE, F_PIN, F_NOPAGE, F_DROP, F_SLOW, F_MTU, F_44, F_MSBC, F_HSP, F_PENDING, F_FRAG, F_AAC, F_MISALIGN, F_CHUNK, NFAULT };
++enum { F_REFUSE, F_PIN, F_NOPAGE, F_DROP, F_SLOW, F_MTU, F_44, F_MSBC, F_HSP, F_PENDING, F_FRAG, F_AAC, F_MISALIGN, F_CHUNK,
++       F_PASSIVE, F_NORC, F_RCFIRST, F_RC10, F_LONG, F_DEAF, F_USER, F_BURST, F_LOSE, F_SUSPEND, F_FS48, F_BLIND, F_ASKKEY, F_ABRUPT, F_POPUP, NFAULT };
+ static const struct { const char *name; int dflt; } FAULT[NFAULT] = {
+     { "refuse_pairing", 0 },            /* 1: pairing is refused */
+     { "legacy_pin", 0 },                /* 1: no Secure Simple Pairing, PIN 0000 */
+@@ -51,6 +53,22 @@ static const struct { const char *name; int dflt; } FAULT[NFAULT] = {
+     { "aac", 0 },                       /* 1: an AAC endpoint is listed before the SBC one */
+     { "misalign", 0 },                  /* bytes the mSBC frames are shifted against the voice packets */
+     { "sdp_chunk", 0 },                 /* bytes per SDP response (continuation), 0: as much as fits */
++    /* the phone */
++    { "passive", 0 },                   /* 1: opens the sound channel and waits for the goggles, 2: does not open it either */
++    { "norc", 0 },                      /* 1: does not open the button channel, 2: refuses it */
++    { "rcfirst", 0 },                   /* 1: buttons before the sound */
++    { "rc10", 0 },                      /* 1: AVRCP 1.0: buttons, no title */
++    { "longtitle", 0 },                 /* 1: a title of 700 bytes: the answer comes in parts */
++    { "deaf", 0 },                      /* 1: buttons are accepted, but do nothing */
++    { "user_ms", 0 },                   /* time until the person taps "Pair" */
++    { "burst", 0 },                     /* media packets at once */
++    { "lose", 0 },                      /* every Nth media packet is lost */
++    { "suspend_ms", 300 },              /* from the pause to Suspend */
++    { "fs48", 0 },                      /* 1: 48 kHz instead of 44.1 */
++    { "blind", 0 },                     /* 1: connects although the goggles were not found */
++    { "askkey", 0 },                    /* 1: the goggles are asked for a key although the phone has none and pairs (not by the book) */
++    { "abrupt", 0 },                    /* 1: "disconnect" ends the link without closing its channels first */
++    { "popup", 0 },                     /* 1: a pairing begun by the goggles is offered to the person, who says yes */
+ };
+ 
+ struct chan { int st, role, ours, in_ok, out_ok, retry; uint8_t id; uint16_t cid, rcid, psm, mtu_in, mtu_out; };
+@@ -86,6 +104,7 @@ static struct peer {
+ } PE[NPEER] = {
+     [HP]  = { .id = "headphones", .name = "Sim Headphones", .bda = { 0x01, 0x50, 0x48, 0x67, 0x11, 0x00 }, .cod = { 0x18, 0x04, 0x24 } },
+     [MIC] = { .id = "mic", .name = "Sim Mic", .bda = { 0x02, 0x49, 0x4d, 0x67, 0x11, 0x00 }, .cod = { 0x04, 0x04, 0x24 } },
++    [PHONE] = { .id = "phone", .name = "Sim Phone", .bda = { 0x03, 0x50, 0x54, 0x67, 0x11, 0x00 }, .cod = { 0x0c, 0x02, 0x5a } },
+ };
+ static struct {                                                                     /* the chip */
+     int init; uint64_t mask, air, inq_t, inq_end, page_t, last_cmd, last_state; uint8_t masked[32];
+@@ -267,7 +286,7 @@ static void conn_accept(struct peer *p, int cid)                               /
+ }
+ static void conn_req(struct peer *p, uint8_t id, uint16_t psm, uint16_t scid)
+ {
+-    int hp = p == &PE[HP], role = psm == 1 ? R_SDP : hp && psm == 25 ? R_AVSIG : hp && psm == 23 ? R_AVCTP : !hp && psm == 3 ? R_RFCOMM : -1;
++    int hp = p == &PE[HP] || (p == &PE[PHONE] && !(psm == 23 && p->f[F_NORC] == 2)), role = psm == 1 ? R_SDP : hp && psm == 25 ? R_AVSIG : hp && psm == 23 ? R_AVCTP : p == &PE[MIC] && psm == 3 ? R_RFCOMM : -1;
+     if (role < 0) { say(p, "connection to PSM %u refused: not supported", psm); conn_rsp(p, id, 0, scid, 2, 0); return; }
+     if (psm != 1 && !p->enc) { bad(p, "L2CAP connection to PSM %u before the link is encrypted - security block", psm); conn_rsp(p, id, 0, scid, 3, 0); return; }
+     if (scid < 0x0040) { bad(p, "L2CAP source CID 0x%04x is reserved", scid); conn_rsp(p, id, 0, scid, 6, 0); return; }
+@@ -436,6 +455,10 @@ static uint16_t record(struct peer *p, int i, struct sb *s)
+         else if (i == 1) { cls = 0x110c; psm = 23; proto = 0x0017; pver = 0x0104; prof = 0x110e; prver = 0x0105; nm = "AVRCP Target"; }
+         else if (i == 2) { cls = 0x110e; cls2 = 0x110f; psm = 23; proto = 0x0017; pver = 0x0104; prof = 0x110e; prver = 0x0105; nm = "AVRCP Controller"; }
+         else return 0;
++    } else if (p == &PE[PHONE]) {
++        if (i == 0) { cls = 0x110a; psm = 25; proto = 0x0019; pver = 0x0103; prof = 0x110d; prver = 0x0103; nm = "Audio Source"; }
++        else if (i == 1) { cls = 0x110c; psm = 23; proto = 0x0017; pver = 0x0104; prof = 0x110e; prver = 0x0106; nm = "AVRCP Target"; }
++        else return 0;
+     } else {
+         if (i) return 0;
+         proto = 0x0003; pver = 0; cls2 = 0x1203;
+@@ -1221,6 +1244,9 @@ static void btc_sco(const uint8_t *a, size_t n)
+     if (C.sco_flow) { const uint8_t e[5] = { 1, (uint8_t)h, (uint8_t)(h >> 8), 1, 0 }; bt_event(0x13, e, 5); }
+ }
+ 
++static void page_goggles(struct peer *p, int arg);
++#include "g2bt_phone.c"
++
+ /* ---- links ---- */
+ static void link_clear(struct peer *p)
+ {
+@@ -1254,8 +1280,15 @@ static void link_up(struct peer *p, int by_peer)
+ }
+ static void conn_failed(const uint8_t *bda, int st) { uint8_t r[8] = { 0 }; memcpy(r, bda, 6); r[6] = 1; ev_h(0x03, (uint8_t)st, 0, r, 8); }
+ 
++static const uint8_t PEER_IO3[2][3] = { { 3, 0, 4 }, { 1, 0, 5 } };            /* the peer's IO capability: none; general bonding. The phone: display + yes / no, wants protection */
++#define PEER_IO PEER_IO3[p == &PE[PHONE]]
+ /* authentication: started by the host (auth_host) or by the peer (auth_peer) */
+-static void auth_begin(struct peer *p) { p->auth = A_KEY; p->auth_t = now_us(); ev_bda(0x17, -1, p->bda, NULL, 0); }
++static void auth_begin(struct peer *p)
++{
++    if (p == &PE[PHONE] && p->auth_peer && !p->haskey && p->pairing && C.ssp && !p->f[F_PIN] && !p->f[F_ASKKEY]) {   /* the phone has no key and says so: the goggles are asked for their abilities at once */
++        p->auth = A_IOCAP; p->auth_t = now_us(); say(p, "pairing (Secure Simple Pairing, begun by the phone)"); ev_bda(0x32, -1, p->bda, PEER_IO, 3); ev_bda(0x31, -1, p->bda, NULL, 0); return;
++    }
++    p->auth = A_KEY; p->auth_t = now_us(); ev_bda(0x17, -1, p->bda, NULL, 0); }
+ static void peer_step(struct peer *p, int arg);
+ static void auth_end(struct peer *p, int st)
+ {
+@@ -1275,11 +1308,10 @@ static void ssp_done(struct peer *p, int st)
+     ev_bda(0x36, st, p->bda, NULL, 0); if (!st) new_key(p, 4);                 /* unauthenticated combination key (Just Works) */
+     auth_end(p, st);
+ }
+-static const uint8_t PEER_IO[3] = { 3, 0, 4 };                                 /* the peer's IO capability: none; general bonding */
+ static void ssp_io(struct peer *p, int arg)
+ {
+     (void)arg; if (p->auth != A_BUSY) return;
+-    if (p->f[F_REFUSE] || !p->pairing) { say(p, "pairing refused (%s)", p->f[F_REFUSE] ? "fault" : "not in pairing mode"); ssp_done(p, p->f[F_REFUSE] ? 0x05 : 0x18); return; }
++    if (p->f[F_REFUSE] || (!p->pairing && !p->f[F_POPUP])) { say(p, "pairing refused (%s)", p->f[F_REFUSE] ? "fault" : "not in pairing mode"); ssp_done(p, p->f[F_REFUSE] ? 0x05 : 0x18); return; }
+     if (!p->auth_peer) ev_bda(0x32, -1, p->bda, PEER_IO, 3);
+     uint8_t num[4]; put32(num, (rnd8() << 12 | rnd8() << 4 | (rnd8() & 15)) % 1000000u); p->auth = A_CONFIRM; ev_bda(0x33, -1, p->bda, num, 4); say(p, "waits for the goggles' confirmation (User Confirmation Request)");
+ }
+@@ -1309,10 +1341,11 @@ static void peer_step(struct peer *p, int step)
+     if (p->link != L_UP) return;
+     if (step == 0) { if (p->enc) peer_step(p, 1); else enc_on(p, 3); return; }
+     if (step == 2 && p->probe && !p->haskey && !p->pairing) step = 1;
++    if (step == 2 && p == &PE[PHONE] && p->authed) step = 1;
+     if (step == 2) { p->auth_peer = 1; if (!p->auth) auth_begin(p); return; }
+-    if ((p == &PE[HP] && ch_role(p, R_AVSIG)) || (p == &PE[MIC] && ch_role(p, R_RFCOMM))) { say(p, "the goggles were faster with the profile connection"); return; }
++    if ((p != &PE[MIC] && ch_role(p, R_AVSIG)) || (p == &PE[MIC] && ch_role(p, R_RFCOMM))) { say(p, "the goggles were faster with the profile connection"); return; }
+     uint8_t t[2] = { 2, 0 }; sig(p, 0x0a, sig_id(p), t, 2);
+-    p->sc.want = p->probe ? 0x0100 : p == &PE[HP] ? 0x110a : p->f[F_HSP] ? 0x1112 : 0x111f; p->sc.n = 0; l2_open(p, 1, R_SDPC);
++    p->sc.want = p->probe ? 0x0100 : p == &PE[HP] ? 0x110a : p == &PE[PHONE] ? 0x110b : p->f[F_HSP] ? 0x1112 : 0x111f; p->sc.n = 0; l2_open(p, 1, R_SDPC);
+ }
+ static void sdpc_done(struct peer *p)
+ {
+@@ -1337,14 +1370,15 @@ static void sdpc_done(struct peer *p)
+         if (!attr(d + h, v, 0x0000, &al)) bad(p, "SDP record without a record handle");
+         if (!attr(d + h, v, 0x0009, &al)) bad(p, "SDP record without a profile descriptor list");
+         a = attr(d + h, v, 0x0004, &al);
+-        if (a) { psm = proto_par(a, al, 0x0100); par = proto_par(a, al, p == &PE[HP] ? 0x0019 : 0x0003); found = 1; }
++        if (a) { psm = proto_par(a, al, 0x0100); par = proto_par(a, al, p != &PE[MIC] ? 0x0019 : 0x0003); found = 1; }
+         else bad(p, "SDP record without protocol list");
+     }
+     l2_close(p, ch_role(p, R_SDPC));
+     if (!found) { bad(p, "the goggles' SDP server has no record 0x%04x", p->sc.want); link_drop(p, 0x13); return; }
+-    if ((p == &PE[HP] ? psm != 25 || par < 0x0100 : psm < 0 || par < 1 || par > 30)) { bad(p, "the goggles' SDP server has no usable record 0x%04x (PSM %d, parameter %d)", p->sc.want, psm, par); link_drop(p, 0x13); return; }
+-    say(p, "the goggles' record 0x%04x: %s %d", p->sc.want, p == &PE[HP] ? "AVDTP version" : "RFCOMM channel", par);
+-    if (p == &PE[HP]) { p->av.ver = (uint8_t)par; if (!ch_role(p, R_AVSIG)) l2_open(p, 25, R_AVSIG); }
++    if ((p != &PE[MIC] ? psm != 25 || par < 0x0100 : psm < 0 || par < 1 || par > 30)) { bad(p, "the goggles' SDP server has no usable record 0x%04x (PSM %d, parameter %d)", p->sc.want, psm, par); link_drop(p, 0x13); return; }
++    say(p, "the goggles' record 0x%04x: %s %d", p->sc.want, p != &PE[MIC] ? "AVDTP version" : "RFCOMM channel", par);
++    if (p == &PE[PHONE]) { p->av.ver = (uint8_t)par; ph_profiles(p); }
++    else if (p == &PE[HP]) { p->av.ver = (uint8_t)par; if (!ch_role(p, R_AVSIG)) l2_open(p, 25, R_AVSIG); }
+     else if (!ch_role(p, R_RFCOMM)) { p->rf.dlci = par << 1; l2_open(p, 3, R_RFCOMM); }
+ }
+ 
+@@ -1352,6 +1386,7 @@ static void sdpc_done(struct peer *p)
+ static void ch_opened(struct peer *p, struct chan *c)
+ {
+     if (c->role == R_SDPC) sdpc_ask(p, NULL, 0);
++    else if (p == &PE[PHONE] && c->role != R_SDP) ph_opened(p, c);
+     else if (c->role == R_AVSIG) { if (c->ours) av_ask(p, V_DISC, NULL, 0); }
+     else if (c->role == R_AVMEDIA && c->ours) { p->tries = 0; say(p, "stream ready, waiting for Start"); }
+     else if (c->role == R_AVCTP && p->rc.key) rc_key(p, p->rc.key);
+@@ -1368,6 +1403,10 @@ static void ch_closed(struct peer *p, struct chan *c)
+ }
+ static void ch_data(struct peer *p, struct chan *c, const uint8_t *d, size_t n)
+ {
++    if (p == &PE[PHONE] && c->role != R_SDP && c->role != R_SDPC) {
++        if (c->role == R_AVSIG) ph_av_in(p, d, n); else if (c->role == R_AVCTP) ph_rc_in(p, d, n); else bad(p, "%zu bytes from the sink on the media channel", n);
++        return;
++    }
+     switch (c->role) {
+     case R_SDP: sdp_in(p, c, d, n); break;
+     case R_SDPC: sdpc_in(p, d, n); break;
+@@ -1383,7 +1422,7 @@ static size_t eir(struct peer *p, uint8_t *e)
+ {
+     size_t k = 0, nl = strlen(p->name); e[k++] = (uint8_t)(nl + 1); e[k++] = 0x09; memcpy(e + k, p->name, nl); k += nl;
+     if (p == &PE[HP]) { static const uint8_t u[8] = { 7, 0x03, 0x0b, 0x11, 0x0c, 0x11, 0x0e, 0x11 }; memcpy(e + k, u, 8); k += 8; }
+-    else { e[k++] = 3; e[k++] = 0x03; put16(e + k, p->f[F_HSP] ? 0x1108 : 0x111e); k += 2; }
++    else { e[k++] = 3; e[k++] = 0x03; put16(e + k, p == &PE[PHONE] ? 0x110a : p->f[F_HSP] ? 0x1108 : 0x111e); k += 2; }
+     e[k++] = 2; e[k++] = 0x0a; e[k++] = 4;
+     return k;
+ }
+@@ -1516,7 +1555,7 @@ static int btc_cmd(uint16_t op, const uint8_t *a, size_t n)
+     case 0x0434: if (!p || p->auth != A_IOCAP) DONEB(0x0c); p->auth = A_BUSY; later(p, 20, ssp_done, 0x05); DONEB(0);
+     case 0x042c: case 0x042d:                                                   /* user confirmation */
+         if (!p || p->auth != A_CONFIRM) { bad(p, "confirmation nobody asked for"); DONEB(0x0c); }
+-        p->auth = A_BUSY; later(p, 100, ssp_done, op == 0x042c ? 0 : 0x05); DONEB(0);
++        p->auth = A_BUSY; later(p, 100u + (unsigned)p->f[F_USER], ssp_done, op == 0x042c ? 0 : 0x05); DONEB(0);
+     case 0x042e: case 0x042f: bad(p, "passkey nobody asked for"); DONEB(0x0c);
+     case 0x040f: cmd_status(op, 0); ev_h(0x1d, 0, h, a + 2, 2); return 1;
+     case 0x0411:                                                                /* authentication requested */
+@@ -1546,7 +1585,7 @@ static int btc_cmd(uint16_t op, const uint8_t *a, size_t n)
+         if (v < 0) st = 0x1a;
+         else if (enh) st = sco_pick(p, get32(q), get32(q + 4), get16(q + 52), (uint16_t)v, get16(q + 54));
+         else st = sco_pick(p, get32(q), get32(q + 4), get16(q + 8), (uint16_t)v, get16(q + 13));
+-        if (!st && p == &PE[HP]) { bad(p, "voice link to headphones without a hands-free profile"); st = 0x0d; }
++        if (!st && p != &PE[MIC]) { bad(p, "voice link to headphones without a hands-free profile"); st = 0x0d; }
+         if (!st && !p->hf.ready) { bad(p, "voice link before the service level connection"); st = 0x0d; }
+         if (st) { sco_fail(p, st); return 1; }
+         p->sco.st = 1; p->sco.by_peer = acc; later(p, 30, sco_up, 0); return 1;
+@@ -1624,9 +1663,10 @@ static void btc_command(char *s)
+ {
+     char *w = strtok(s, " \t"), *c = strtok(NULL, " \t"), *x = strtok(NULL, " \t"), *y = strtok(NULL, " \t"); struct peer *p = NULL;
+     for (int i = 0; w && i < NPEER; i++) if (!strcmp(w, PE[i].id)) p = &PE[i];
+-    if (!p || !c) { lg("btc: commands: headphones|mic on|off|pairing|connect|probe|disconnect|drop|forget|key K|start|suspend|voice on|off|bcc|at CMD|fault NAME VALUE|faults off\n"); return; }
++    if (!p || !c) { lg("btc: commands: headphones|mic|phone on|off|pairing|connect|probe|disconnect|drop|forget|key K|start|suspend|voice on|off|bcc|at CMD|fault NAME VALUE|faults off\n"); return; }
+     say(p, "command %s%s%s%s%s", c, x ? " " : "", x ? x : "", y ? " " : "", y ? y : "");
+     int hp = p == &PE[HP];
++    if (p == &PE[PHONE] && ph_command(p, c, x)) return;
+     if (!strcmp(c, "on")) { if (!p->on) { p->on = 1; p->tries = 0; if (p->haskey) later(p, 1500, page_goggles, 0); } }       /* a known headset connects by itself */
+     else if (!strcmp(c, "off")) { p->on = p->pairing = 0; if (p->link == L_ASK) { conn_failed(p->bda, 0x08); link_clear(p); } link_down(p, 0x15); p->gen++; }
+     else if (!strcmp(c, "pairing")) p->on = p->pairing = 1;
+@@ -1634,7 +1674,7 @@ static void btc_command(char *s)
+     else if (!strcmp(c, "probe")) { if (p->link) say(p, "probe: there is a link already"); else { p->on = p->probe = 1; p->tries = 3; page_goggles(p, 0); } }                               /* connects, lists the goggles' SDP records, hangs up */
+     else if (!strcmp(c, "disconnect")) link_down(p, 0x13);
+     else if (!strcmp(c, "drop")) out_of_range(p, 0);
+-    else if (!strcmp(c, "forget")) { p->haskey = 0; keys_save(); }
++    else if (!strcmp(c, "forget")) { p->haskey = p->pairing = 0; keys_save(); }
+     else if (hp && !strcmp(c, "key") && x) {
+         static const struct { const char *n; int op; } K[] = { { "play", 0x44 }, { "stop", 0x45 }, { "pause", 0x46 }, { "next", 0x4b }, { "prev", 0x4c }, { "volup", 0x41 }, { "voldown", 0x42 } };
+         for (size_t i = 0; i < sizeof K / sizeof K[0]; i++) if (!strcmp(x, K[i].n)) { rc_key(p, K[i].op); return; }
+@@ -1642,7 +1682,8 @@ static void btc_command(char *s)
+     } else if (hp && (!strcmp(c, "start") || !strcmp(c, "suspend"))) {
+         const uint8_t id = (uint8_t)(p->av.rseid << 2); int st = !strcmp(c, "start");
+         if (p->av.st == (st ? AV_OPEN : AV_STREAM)) av_ask(p, st ? V_START : V_SUSP, &id, 1); else say(p, "%s: the stream is %s", c, AVST[p->av.st]);
+-    } else if (!hp && !strcmp(c, "key")) hf_do(p, p->f[F_HSP] ? "AT+CKPD=200" : "AT+BLDN");                                  /* the headset's button */
++    } else if (p == &PE[PHONE] && strncmp(c, "fault", 5)) say(p, "unknown command");
++    else if (!hp && !strcmp(c, "key")) hf_do(p, p->f[F_HSP] ? "AT+CKPD=200" : "AT+BLDN");                                  /* the headset's button */
+     else if (!hp && !strcmp(c, "bcc")) hf_do(p, "AT+BCC");                                                                 /* asks the gateway for a voice link */
+     else if (!hp && !strcmp(c, "at") && x) hf_do(p, x);
+     else if (!hp && !strcmp(c, "voice") && x) { if (!strcmp(x, "on")) sco_ask(p); else sco_down(p, 0x13); }
+@@ -1674,6 +1715,7 @@ static void state_write(void)
+         struct peer *p = &PE[i];
+         ADD("%s: power=%s pairing=%d paired=%d link=%s by=%s handle=0x%04x encrypted=%d", p->id, p->on ? "on" : "off", p->pairing, p->haskey, LK[p->link], p->link < L_UP ? "-" : p->by_peer ? "peer" : "goggles", p->link >= L_UP ? p->h : 0, p->enc);
+         if (i == HP) { s[0] = 0; if (p->av.st) st_name(p->av.cfg, s, sizeof s); ADD(" stream=%s config=\"%s\" volume=%d", AVST[p->av.st], s, p->rc.vol); }
++        else if (i == PHONE) { char l[400]; ph_state_line(l, sizeof l); ADD("%s", l); if (p->av.st) { st_name(p->av.cfg, s, sizeof s); ADD(" config=\"%s\"", s); } }
+         else ADD(" profile=%s service=%s codec=%s call=%d voice=%s", p->f[F_HSP] ? "HSP" : "HFP", p->hf.ready ? "ready" : p->rf.dl == 2 ? "negotiating" : "none", p->hf.codec == 2 ? "mSBC" : p->hf.codec == 1 ? "CVSD" : "-", p->hf.call, p->sco.st == 2 ? p->sco.msbc ? "mSBC" : "CVSD" : "none");
+         ADD(" errors=%lu", p->errs);
+         for (int j = 0; j < NFAULT; j++) if (p->f[j] != FAULT[j].dflt) ADD(" fault:%s=%d", FAULT[j].name, p->f[j]);
+@@ -1709,6 +1751,6 @@ static void btc_tick(void)
+         if (p->hf.wait[0] && age(now, p->hf.t) > 5000000) { bad(p, "no answer to %s for 5 s", p->hf.wait); p->hf.wait[0] = 0; }
+         if (p->av.want && age(now, p->av.want_t) > 5000000) { bad(p, "no answer to our AVDTP signal %d for 5 s", p->av.want); p->av.want = 0; }
+     }
+-    cmd_poll(now);
++    ph_tick(now); cmd_poll(now);
+     if (now - C.last_state >= 250000) { C.last_state = now; state_write(); if (PE[HP].st.f) fflush(PE[HP].st.f); }
+ }
+diff --git a/src/g2bt_phone.c b/src/g2bt_phone.c
+new file mode 100644
+index 0000000..b7acc55
+--- /dev/null
++++ b/src/g2bt_phone.c
+@@ -0,0 +1,300 @@
++/* g2bt_phone.c - part of g2bt_classic.c: the third peer, a phone "Sim Phone" that plays its music on the goggles, written
++ * from the Bluetooth specifications (AVDTP, A2DP, AVCTP, AVRCP 1.3), not from the goggles' code:
++ *   A2DP source (an AAC endpoint before the SBC one, as real phones have), AVRCP target with title, artist, length and
++ *   position, pairing that begins on the phone (a display with yes / no: the person taps "Pair" after user_ms).
++ * Commands (bt_cmd): phone find | pair | on | off | connect | disconnect | drop | forget | play | pause | next | sound MS |
++ *   stall MS | fault NAME VALUE | faults off
++ * Files in NEO_DIR: bt_phone_44.sbc, bt_phone_48.sbc   what it plays, looped (ffmpeg -c:a sbc; joint stereo, 16 blocks, 8 subbands)
++ */
++static struct {
++    int playing, song, frames_fs; uint64_t sound_until, stall_until, idle; uint32_t pos; uint64_t pos_t;
++    uint8_t on[16], tl[16], ownl; int own;                         /* events the goggles want to hear about; our own question */
++    uint8_t *f; size_t n, off; uint16_t seq; uint32_t ts; uint64_t due; int started;
++    unsigned long pkts, lost, keys; int down; char found[80], lastkey[12]; uint8_t rest[1200]; size_t nrest;
++} F;
++static const struct { const char *title, *artist; uint32_t ms; } SONG[] = {
++    { "Sim Song One", "Sim Band", 200000 }, { "Zweites Lied \xc3\xa4\xc3\xb6\xc3\xbc", "Die Simulierten", 100000 }, { "Third", "", 0 } };
++#define NSONG 3
++
++static void peer_step(struct peer *p, int step);
++static uint32_t ph_pos(void) { return F.pos + (F.playing ? (uint32_t)((now_us() - F.pos_t) / 1000) : 0); }
++static int ph_sounds(uint64_t now) { return F.playing || now < F.sound_until; }
++
++/* ---- AVRCP target ---- */
++static void ph_rc_tx(struct peer *p, int tl, int answer, const uint8_t *d, size_t n)
++{
++    uint8_t b[1100]; if (n + 3 > sizeof b) return;
++    b[0] = (uint8_t)(tl << 4 | (answer ? 2 : 0)); b[1] = 0x11; b[2] = 0x0e; memcpy(b + 3, d, n); ch_tx(p, ch_role(p, R_AVCTP), b, 3 + n);
++}
++static void ph_vendor(struct peer *p, int tl, int ctype, int pdu, int part, const uint8_t *d, size_t n)
++{
++    uint8_t b[1100] = { (uint8_t)ctype, 0x48, 0x00, 0x00, 0x19, 0x58, (uint8_t)pdu, (uint8_t)part }; if (n + 10 > sizeof b) return;
++    pb16(b + 8, (unsigned)n); memcpy(b + 10, d, n); ph_rc_tx(p, tl, 1, b, 10 + n);
++}
++static size_t ph_event(int ev, uint8_t *v)                                      /* event id + its value now */
++{
++    v[0] = (uint8_t)ev;
++    if (ev == 1) { v[1] = F.playing ? 1 : 2; return 2; }
++    if (ev == 2) { memset(v + 1, 0, 8); v[8] = (uint8_t)(F.song + 1); return 9; }
++    return 0;
++}
++static void ph_changed(struct peer *p, int ev)
++{
++    uint8_t v[12]; size_t n = ph_event(ev, v); if (!F.on[ev]) return;
++    F.on[ev] = 0; ph_vendor(p, F.tl[ev], 0x0d, 0x31, 0, v, n);
++}
++static void ph_play(struct peer *p, int on)
++{
++    if (F.playing == on) return;
++    F.pos = ph_pos(); F.pos_t = now_us(); F.playing = on; F.idle = now_us(); say(p, "%s", on ? "plays" : "pauses"); ph_changed(p, 1);
++}
++static void ph_song(struct peer *p, int d) { F.song = (F.song + d + NSONG) % NSONG; F.pos = 0; F.pos_t = now_us(); say(p, "song %d", F.song + 1); ph_changed(p, 2); }
++static void ph_key(struct peer *p, int op)
++{
++    F.keys++; snprintf(F.lastkey, sizeof F.lastkey, "0x%02x", op); say(p, "button 0x%02x from the goggles", op);
++    if (p->f[F_DEAF]) return;                                                  /* accepted, but nothing happens (no player open) */
++    if (op == 0x44) ph_play(p, 1); else if (op == 0x46 || op == 0x45) ph_play(p, 0); else if (op == 0x4b) ph_song(p, 1); else if (op == 0x4c) ph_song(p, -1);
++}
++static size_t ph_attr(uint8_t *o, uint32_t id, const char *v, size_t n) { memset(o, 0, 4); o[3] = (uint8_t)id; pb16(o + 4, 0x006a); pb16(o + 6, (unsigned)n); memcpy(o + 8, v, n); return 8 + n; }
++static void ph_title(struct peer *p, int tl, const uint8_t *a, size_t n)        /* Get Element Attributes */
++{
++    static uint8_t o[1200]; size_t k = 1; char num[12]; int cnt = 0;
++    if (n < 9 || n != 9u + 4u * a[8]) { bad(p, "AVRCP Get Element Attributes of %zu bytes for %u attributes", n, n > 8 ? a[8] : 0); return; }
++    for (int i = 0; i < 8; i++) if (a[i]) bad(p, "AVRCP Get Element Attributes: only identifier 0 (playing) is allowed");
++    for (uint32_t id = 1; id <= 7; id++) {
++        int asked = !a[8]; for (int i = 0; i < a[8]; i++) if (be32(a + 9 + 4 * i) == id) asked = 1;
++        if (!asked) continue;
++        if (id == 1 && p->f[F_LONG]) { char t[700]; memset(t, 'x', sizeof t); memcpy(t, "Long ", 5); k += ph_attr(o + k, 1, t, sizeof t); cnt++; }
++        else if (id == 1) { k += ph_attr(o + k, 1, SONG[F.song].title, strlen(SONG[F.song].title)); cnt++; }
++        else if (id == 2) { k += ph_attr(o + k, 2, SONG[F.song].artist, strlen(SONG[F.song].artist)); cnt++; }
++        else if (id == 7 && SONG[F.song].ms) { snprintf(num, sizeof num, "%u", SONG[F.song].ms); k += ph_attr(o + k, 7, num, strlen(num)); cnt++; }
++    }
++    o[0] = (uint8_t)cnt; size_t max = 512 - 13;                                /* one AV/C frame: 512 bytes */
++    if (k <= max) { ph_vendor(p, tl, 0x0c, 0x20, 0, o, k); return; }
++    ph_vendor(p, tl, 0x0c, 0x20, 1, o, max); F.nrest = k - max; memcpy(F.rest, o + max, F.nrest);
++}
++static void ph_rc_in(struct peer *p, const uint8_t *d, size_t n)
++{
++    static const uint8_t unit[8] = { 0x0c, 0xff, 0x30, 0x07, 0x48, 0x00, 0x00, 0x01 }, sub[8] = { 0x0c, 0xff, 0x31, 0x07, 0x48, 0xff, 0xff, 0xff };
++    if (n < 6 || d[0] & 0x0d || be16(d + 1) != 0x110e) { bad(p, "AVCTP packet broken"); return; }
++    int tl = d[0] >> 4; const uint8_t *a = d + 3; n -= 3;
++    if (d[0] & 2) {                                                            /* the answer to our question */
++        if (!F.own || tl != F.ownl) { bad(p, "AVCTP answer nobody asked for (label %d)", tl); return; }
++        F.own = 0; say(p, "our AVRCP question: answer type 0x%02x", a[0]);
++        if (a[0] == 0x0a && (n != 11 || a[7] || be16(a + 8) != 1)) bad(p, "AVRCP reject of %zu bytes", n);
++        if (a[0] != 0x0a && a[0] != 0x08) bad(p, "the goggles are no AVRCP target, but answer 0x%02x", a[0]);
++        return;
++    }
++    if (a[2] == 0x30 || a[2] == 0x31) { ph_rc_tx(p, tl, 1, a[2] == 0x30 ? unit : sub, 8); return; }
++    if (a[1] != 0x48) bad(p, "AV/C command for subunit 0x%02x, the panel is 0x48", a[1]);
++    if (a[2] == 0x7c) {
++        if (n != 5 || a[4] || a[0]) { bad(p, "AV/C pass through of %zu bytes, type %u", n, a[0]); return; }
++        uint8_t r[5]; memcpy(r, a, 5); r[0] = 0x09; ph_rc_tx(p, tl, 1, r, 5);
++        if (a[3] & 0x80) { if (F.down != (a[3] & 0x7f)) bad(p, "button 0x%02x let go without being pressed", a[3] & 0x7f); F.down = 0; }
++        else { if (F.down) bad(p, "button 0x%02x pressed while 0x%02x is", a[3], F.down); F.down = a[3]; ph_key(p, a[3]); }
++        return;
++    }
++    if (a[2] != 0x00 || n < 10 || a[3] || be16(a + 4) != 0x1958) { uint8_t r[64]; size_t k = n < sizeof r ? n : sizeof r; memcpy(r, a, k); r[0] = 0x08; ph_rc_tx(p, tl, 1, r, k); bad(p, "AV/C opcode 0x%02x", a[2]); return; }
++    int pdu = a[6]; size_t l = be16(a + 8); const uint8_t *q = a + 10; uint8_t v[16], err;
++    if (l != n - 10 || a[7]) { bad(p, "AVRCP command 0x%02x: length %zu, %zu bytes there", pdu, l, n - 10); return; }
++    if (p->f[F_RC10]) { uint8_t r[64]; size_t k = n < sizeof r ? n : sizeof r; memcpy(r, a, k); r[0] = 0x08; ph_rc_tx(p, tl, 1, r, k); return; }
++    if (a[0] != (pdu == 0x31 ? 3 : pdu == 0x40 || pdu == 0x41 ? 0 : 1)) bad(p, "AVRCP command 0x%02x with AV/C type %u", pdu, a[0]);
++    switch (pdu) {
++    case 0x10:
++        if (l != 1) { bad(p, "AVRCP Get Capabilities of %zu bytes", l); break; }
++        if (q[0] == 3) { static const uint8_t e[6] = { 3, 4, 1, 2, 9, 0x0a }; ph_vendor(p, tl, 0x0c, pdu, 0, e, 6); }
++        else { static const uint8_t e[5] = { 2, 1, 0, 0x19, 0x58 }; ph_vendor(p, tl, 0x0c, pdu, 0, e, 5); }
++        break;
++    case 0x31:
++        if (l != 5) { bad(p, "AVRCP Register Notification of %zu bytes", l); break; }
++        if (q[0] != 1 && q[0] != 2) { err = 1; ph_vendor(p, tl, 0x0a, pdu, 0, &err, 1); break; }
++        if (F.on[q[0]]) bad(p, "AVRCP event %u registered twice", q[0]);
++        F.on[q[0]] = 1; F.tl[q[0]] = (uint8_t)tl; ph_vendor(p, tl, 0x0f, pdu, 0, v, ph_event(q[0], v)); break;
++    case 0x20: ph_title(p, tl, q, l); break;
++    case 0x30: { uint32_t ms = SONG[F.song].ms ? SONG[F.song].ms : 0xffffffffu, at = SONG[F.song].ms ? ph_pos() : 0xffffffffu;
++        if (l) bad(p, "AVRCP Get Play Status with parameters");
++        for (int i = 0; i < 4; i++) { v[i] = (uint8_t)(ms >> (24 - 8 * i)); v[4 + i] = (uint8_t)(at >> (24 - 8 * i)); }
++        v[8] = F.playing ? 1 : 2; ph_vendor(p, tl, 0x0c, pdu, 0, v, 9); break; }
++    case 0x40: if (F.nrest) { ph_vendor(p, tl, 0x0c, 0x20, 3, F.rest, F.nrest); F.nrest = 0; break; }   /* fall through */
++    case 0x41: if (l != 1 || q[0] != 0x20 || !F.nrest) bad(p, "AVRCP continue / abort without a long answer"); F.nrest = 0; if (pdu == 0x41) ph_vendor(p, tl, 0x0c, pdu, 0, NULL, 0); break;
++    default: err = 0; bad(p, "unknown AVRCP command 0x%02x", pdu); ph_vendor(p, tl, 0x0a, pdu, 0, &err, 1);
++    }
++}
++static void ph_rc_open(struct peer *p, int arg) { (void)arg; if (p->link == L_UP && p->enc && !ch_role(p, R_AVCTP)) l2_open(p, 23, R_AVCTP); }
++static void ph_rc_up(struct peer *p)                                            /* phones ask the loudspeaker for its events (absolute volume) */
++{
++    static const uint8_t q[11] = { 0x01, 0x48, 0x00, 0x00, 0x19, 0x58, 0x10, 0, 0, 1, 3 };
++    memset(F.on, 0, sizeof F.on); F.down = 0; F.nrest = 0; F.ownl = 7; F.own = 1; ph_rc_tx(p, F.ownl, 0, q, sizeof q);
++}
++
++/* ---- AVDTP source ---- */
++enum { PH_AAC = 1, PH_SBC = 2 };
++static void ph_cfg(struct peer *p) { char s[100]; st_name(p->av.cfg, s, sizeof s); say(p, "configured: %s", s); }
++static int ph_media_up(struct peer *p) { struct chan *c = ch_role(p, R_AVMEDIA); return c && c->st == C_OPEN; }
++static void ph_begin(struct peer *p)                                            /* the stream runs from now on */
++{
++    int fs = p->av.cfg[0] & 0x20 ? 44100 : 48000; p->av.st = AV_STREAM; F.started = 1; F.due = now_us(); F.ts += 4800; F.idle = now_us();
++    if (F.frames_fs != fs) {
++        FILE *f = fopen(fs == 44100 ? NEO_DIR "/bt_phone_44.sbc" : NEO_DIR "/bt_phone_48.sbc", "re"); free(F.f); F.f = NULL; F.n = F.off = 0; F.frames_fs = 0;
++        if (!f) { say(p, "nothing to play: no bt_phone_%d.sbc", fs / 1000); return; }
++        fseek(f, 0, SEEK_END); long n = ftell(f); rewind(f); F.f = malloc((size_t)n); if (F.f) F.n = fread(F.f, 1, (size_t)n, f); fclose(f); F.frames_fs = fs;
++    }
++    F.off = 0; say(p, "stream started");
++}
++static size_t ph_frame(const uint8_t *f, size_t n)                              /* length of an SBC frame */
++{
++    if (n < 4 || f[0] != 0x9c) return 0;
++    int bl = 4 * ((f[1] >> 4 & 3) + 1), cm = f[1] >> 2 & 3, sb = f[1] & 1 ? 8 : 4, nch = cm ? 2 : 1, bp = f[2];
++    size_t l = 4u + (size_t)(4 * sb * nch) / 8 + (size_t)((cm < 2 ? bl * nch * bp : (cm == 3 ? sb : 0) + bl * bp) + 7) / 8; return l <= n ? l : 0;
++}
++static uint64_t ph_packet(struct peer *p)                                       /* one media packet; its length in us */
++{
++    struct chan *c = ch_role(p, R_AVMEDIA); uint8_t b[1100] = { 0x80, 0x60 }; size_t k = 13, l, max = c->mtu_out < 895 ? c->mtu_out : 895; int nf = 0;
++    while (nf < 15) {
++        if (F.off >= F.n) F.off = 0;
++        l = ph_frame(F.f + F.off, F.n - F.off); if (!l) { F.off = 0; if (!nf) return 1000000; break; }
++        if (F.f[F.off + 2] > p->av.cfg[3]) { static int once; if (!once++) say(p, "the file's bit pool %u is over the agreed %u", F.f[F.off + 2], p->av.cfg[3]); }
++        if (k + l > max) break;
++        memcpy(b + k, F.f + F.off, l); k += l; F.off += l; nf++;
++    }
++    if (!nf) return 1000000;
++    pb16(b + 2, F.seq++); pb16(b + 4, F.ts >> 16); pb16(b + 6, F.ts & 0xffff); b[11] = 1; b[12] = (uint8_t)nf; F.ts += (uint32_t)nf * 128u; F.pkts++;
++    if (p->f[F_LOSE] && F.pkts % (unsigned)p->f[F_LOSE] == 0) F.lost++; else ch_tx(p, c, b, k);
++    return (uint64_t)nf * 128 * 1000000ull / (unsigned)F.frames_fs;
++}
++static void ph_ask1(struct peer *p, int id) { const uint8_t b = (uint8_t)(p->av.rseid << 2); av_ask(p, id, &b, 1); }
++static void ph_getcap(struct peer *p)
++{
++    if (p->av.cur >= p->av.nsep) { bad(p, "the goggles have no free SBC audio sink endpoint"); l2_close(p, ch_role(p, R_AVSIG)); return; }
++    const uint8_t s = (uint8_t)(p->av.sep[p->av.cur] << 2); av_ask(p, p->av.ver >= 3 ? V_ALL : V_CAP, &s, 1);
++}
++static void ph_av_next(struct peer *p, int id, const uint8_t *d, size_t n)      /* the goggles accepted our question */
++{
++    uint8_t b[16];
++    switch (id) {
++    case V_DISC:
++        if (!n || n % 2) bad(p, "AVDTP Discover answer of %zu bytes", n);
++        p->av.nsep = p->av.cur = 0;
++        for (size_t i = 0; i + 2 <= n && p->av.nsep < 8; i += 2) {
++            say(p, "goggles' endpoint %u: %s%s", d[i] >> 2, d[i + 1] & 8 ? "sink" : "source", d[i] & 2 ? ", in use" : "");
++            if (!(d[i + 1] >> 4) && d[i + 1] & 8 && !(d[i] & 2)) p->av.sep[p->av.nsep++] = d[i] >> 2;
++        }
++        ph_getcap(p); break;
++    case V_CAP: case V_ALL: {
++        const uint8_t *c = NULL; int media = 0;
++        for (size_t k = 0; k + 2 <= n; k += 2u + d[k + 1]) { if (k + 2 + d[k + 1] > n) { bad(p, "AVDTP capabilities cut off"); break; } if (d[k] == 1) media = 1; if (d[k] == 7 && d[k + 1] == 6 && !(d[k + 2] >> 4) && !d[k + 3]) c = d + k + 4; }
++        if (!c) { p->av.cur++; ph_getcap(p); break; }
++        if (!media) bad(p, "the goggles' endpoint has no media transport capability");
++        if ((c[0] & 0x3f) != 0x3f || c[1] != 0xff) bad(p, "an SBC sink has to take all modes, blocks, subbands, allocations and 44.1 + 48 kHz (%02x %02x)", c[0], c[1]);
++        if (c[2] != 2 || c[3] < 19 || c[3] > 250) bad(p, "SBC bit pool %u-%u", c[2], c[3]);
++        p->av.cfg[0] = p->f[F_FS48] ? 0x11 : 0x21; p->av.cfg[1] = 0x15; p->av.cfg[2] = 2; p->av.cfg[3] = c[3] < 53 ? c[3] : 53;
++        p->av.rseid = p->av.sep[p->av.cur];
++        b[0] = (uint8_t)(p->av.rseid << 2); b[1] = PH_SBC << 2; b[2] = 1; b[3] = 0; b[4] = 7; b[5] = 6; b[6] = 0; b[7] = 0; memcpy(b + 8, p->av.cfg, 4);
++        av_ask(p, V_SET, b, 12); break;
++    }
++    case V_SET: p->av.st = AV_CONF; ph_cfg(p); ph_ask1(p, V_OPEN); break;
++    case V_OPEN: p->av.st = AV_OPEN; l2_open(p, 25, R_AVMEDIA); break;
++    case V_START: ph_begin(p); break;
++    case V_SUSP: p->av.st = AV_OPEN; say(p, "stream suspended"); break;
++    case V_CLOSE: p->av.st = AV_IDLE; if (ch_role(p, R_AVMEDIA)) l2_close(p, ch_role(p, R_AVMEDIA)); say(p, "stream closed"); break;
++    default: break;
++    }
++}
++static size_t ph_caps(int seid, int all, uint8_t *b)
++{
++    static const uint8_t aac[12] = { 1, 0, 7, 8, 0, 2, 0x80, 0x01, 0x8c, 0x83, 0xe8, 0 }, sbc[10] = { 1, 0, 7, 6, 0, 0, 0x3f, 0xff, 2, 53 }, more[6] = { 4, 2, 2, 0, 8, 0 };
++    size_t k = seid == PH_AAC ? 12 : 10; memcpy(b, seid == PH_AAC ? aac : sbc, k); if (all) { memcpy(b + k, more, 6); k += 6; } return k;   /* + copy protection, delay reports */
++}
++static void ph_av_in(struct peer *p, const uint8_t *d, size_t n)
++{
++    if (n < 2) { bad(p, "AVDTP signal of %zu bytes", n); return; }
++    int label = d[0] >> 4, msg = d[0] & 3, id = d[1] & 0x3f, seid = n > 2 ? d[2] >> 2 : 0; uint8_t r[64]; const char *why = "";
++    if (d[0] >> 2 & 3) { bad(p, "AVDTP packet type %d", d[0] >> 2 & 3); return; }
++    if (msg) {
++        if (!p->av.want || label != p->av.label || (msg != 1 && id != p->av.want)) { bad(p, "AVDTP answer nobody asked for (signal %d, label %d)", id, label); return; }
++        int was = p->av.want; p->av.want = 0;
++        if (msg == 2) { ph_av_next(p, was, d + 2, n - 2); return; }
++        say(p, "the goggles reject our AVDTP signal %d (0x%02x 0x%02x)", was, n > 2 ? d[2] : 0, n > 3 ? d[3] : 0);
++        if (was < V_START && was != V_SET) l2_close(p, ch_role(p, R_AVSIG));   /* Set: the goggles may have been first */
++        return;
++    }
++    d += 2; n -= 2;
++    switch (id) {
++    case V_DISC: if (n) bad(p, "AVDTP Discover with parameters"); r[0] = PH_AAC << 2; r[1] = 0; r[2] = (uint8_t)(PH_SBC << 2 | (p->av.st != AV_IDLE ? 2 : 0)); r[3] = 0; av_tx(p, label, 2, id, r, 4); break;
++    case V_CAP: case V_ALL: if (n != 1 || (seid != PH_AAC && seid != PH_SBC)) { av_rej(p, label, id, -1, 0x12, "no such endpoint"); break; } av_tx(p, label, 2, id, r, ph_caps(seid, id == V_ALL, r)); break;
++    case V_SET: {
++        if (n != 12 || seid != PH_SBC || !(d[1] >> 2) || d[2] != 1 || d[3] || d[4] != 7 || d[5] != 6 || d[6] || d[7]) { av_rej(p, label, id, 7, 0x29, "not a plain SBC configuration"); break; }
++        if (p->av.st != AV_IDLE) { r[0] = 0; r[1] = 0x13; say(p, "Set Configuration: in use (both began)"); av_tx(p, label, 3, id, r, 2); break; }
++        int e = sbc_check(p, d + 8, &why); if (e) { av_rej(p, label, id, 7, e, why); break; }
++        memcpy(p->av.cfg, d + 8, 4); p->av.rseid = d[1] >> 2; p->av.st = AV_CONF; av_tx(p, label, 2, id, NULL, 0); ph_cfg(p); break;
++    }
++    case V_OPEN: if (p->av.st != AV_CONF || seid != PH_SBC) { av_rej(p, label, id, -1, 0x31, "Open needs a configured stream"); break; } p->av.st = AV_OPEN; av_tx(p, label, 2, id, NULL, 0); break;
++    case V_START: if (p->av.st != AV_OPEN || !ph_media_up(p) || !ph_sounds(now_us())) { r[0] = d[0]; r[1] = 0x31; av_tx(p, label, 3, id, r, 2); break; } av_tx(p, label, 2, id, NULL, 0); ph_begin(p); break;
++    case V_SUSP: if (p->av.st != AV_STREAM) { r[0] = d[0]; r[1] = 0x31; av_tx(p, label, 3, id, r, 2); break; } av_tx(p, label, 2, id, NULL, 0); p->av.st = AV_OPEN; ph_play(p, 0); break;
++    case V_CLOSE: case V_ABORT: av_tx(p, label, 2, id, NULL, 0); p->av.st = AV_IDLE; say(p, "stream closed by the goggles"); break;
++    case V_DELAY: say(p, "delay report %u.%u ms", n > 2 ? be16(d + 1) / 10 : 0, n > 2 ? be16(d + 1) % 10 : 0); av_tx(p, label, 2, id, NULL, 0); break;
++    default: bad(p, "unknown AVDTP signal %d", id); av_tx(p, label, 1, id, NULL, 0);
++    }
++}
++static void ph_opened(struct peer *p, struct chan *c)
++{
++    if (c->role == R_AVSIG && c->ours && !p->f[F_PASSIVE]) av_ask(p, V_DISC, NULL, 0);
++    else if (c->role == R_AVMEDIA) { p->tries = 0; say(p, "stream ready"); F.idle = now_us(); }
++    else if (c->role == R_AVCTP) ph_rc_up(p);
++}
++static void ph_profiles(struct peer *p)                                         /* after the look at the goggles' records */
++{
++    if (p->f[F_RCFIRST]) ph_rc_open(p, 0); else if (!p->f[F_NORC]) later(p, 700, ph_rc_open, 0);
++    if (p->f[F_PASSIVE] < 2 && !ch_role(p, R_AVSIG)) l2_open(p, 25, R_AVSIG);
++}
++static void ph_link_gone(void) { memset(F.on, 0, sizeof F.on); F.own = 0; F.nrest = 0; F.pos = ph_pos(); F.pos_t = now_us(); if (F.playing) lg("btc: phone: the loudspeaker is gone: pauses\n"); F.playing = 0; F.sound_until = 0; }   /* as real phones do */
++static void ph_find(struct peer *p)                                             /* the phone's Bluetooth page looks around */
++{
++    char nm[60] = ""; for (size_t i = 0; i + 1 < 240 && C.eir[1 + i]; i += 1u + C.eir[1 + i]) if (C.eir[2 + i] == 9 || C.eir[2 + i] == 8) snprintf(nm, sizeof nm, "%.*s", C.eir[1 + i] - 1, (const char *)C.eir + 3 + i);
++    int l = 0, u = 0; for (size_t i = 0; i + 1 < 240 && C.eir[1 + i]; i += 1u + C.eir[1 + i]) { l = (int)(i + 1u + C.eir[1 + i]); if (C.eir[2 + i] == 2 || C.eir[2 + i] == 3) for (int k = 2; k + 1 <= C.eir[1 + i]; k += 2) if (get16(C.eir + 1 + i + k) == 0x110b) u = 1; }
++    if (l > 240) bad(p, "extended inquiry response longer than 240 bytes");
++    if (C.scan & 1) snprintf(F.found, sizeof F.found, "%s class %02x%02x%02x%s", nm[0] ? nm : (const char *)C.name, C.cod[2], C.cod[1], C.cod[0], u ? " sink" : ""); else snprintf(F.found, sizeof F.found, "nothing");
++    if (C.scan & 1 && strcmp(nm, (const char *)C.name)) bad(p, "two names: \"%.40s\" in the inquiry response, \"%.40s\" on request", nm, (const char *)C.name);
++    say(p, "searches: finds %s", F.found);
++}
++static int ph_command(struct peer *p, const char *c, const char *x)
++{
++    uint64_t now = now_us();
++    if (!strcmp(c, "find")) ph_find(p);
++    else if (!strcmp(c, "pair")) {                                             /* the person taps the goggles in the phone's list */
++        ph_find(p); if (!(C.scan & 1) && !p->f[F_BLIND]) { say(p, "pair: the goggles are not in the list"); return 1; }
++        if (p->haskey) say(p, "pair: paired already, connects"); else p->pairing = 1;
++        p->on = 1; p->tries = 3; if (p->link == L_UP) peer_step(p, 2); else page_goggles(p, 0);
++    } else if (!strcmp(c, "play")) ph_play(p, 1);
++    else if (!strcmp(c, "pause")) ph_play(p, 0);
++    else if (!strcmp(c, "next")) ph_song(p, 1);
++    else if (!strcmp(c, "sound")) { F.sound_until = now + (uint64_t)(x ? atoi(x) : 300) * 1000; F.idle = F.sound_until; }
++    else if (!strcmp(c, "stall")) F.stall_until = now + (uint64_t)(x ? atoi(x) : 500) * 1000;
++    else if (!strcmp(c, "disconnect") && !p->f[F_ABRUPT] && p->link == L_UP) {                             /* the person taps "disconnect": the channels, then the link */
++        for (int i = 0; i < NCHAN; i++) if (p->ch[i].st == C_OPEN) l2_close(p, &p->ch[i]);
++        later(p, 300, link_drop, 0x13);
++    } else if (!strcmp(c, "closerc")) l2_close(p, ch_role(p, R_AVCTP));
++    else if (!strcmp(c, "restream")) { if (p->av.st >= AV_OPEN) ph_ask1(p, V_CLOSE); }                     /* gives the stream up, sets it up anew */
++    else { if (!strcmp(c, "forget")) { F.song = 0; F.pos = 0; F.pos_t = now; } return 0; }                /* (and begins with the first song again) */
++    return 1;
++}
++static void ph_tick(uint64_t now)
++{
++    struct peer *p = &PE[PHONE]; static int was;
++    if (was && p->link != L_UP) ph_link_gone();
++    was = p->link == L_UP;
++    if (!was || p->av.want) return;
++    if (F.playing && SONG[F.song].ms && ph_pos() >= SONG[F.song].ms) ph_song(p, 1);
++    if (p->av.st == AV_IDLE) { struct chan *c = ch_role(p, R_AVSIG); if (c && c->st == C_OPEN && c->ours && !p->f[F_PASSIVE] && F.started && !ch_role(p, R_AVMEDIA)) { F.started = 0; av_ask(p, V_DISC, NULL, 0); } return; }
++    if (p->av.st == AV_OPEN && ph_media_up(p) && ph_sounds(now)) { ph_ask1(p, V_START); return; }
++    if (p->av.st != AV_STREAM) return;
++    if (!ph_sounds(now)) { if (now > F.idle + (uint64_t)p->f[F_SUSPEND] * 1000) ph_ask1(p, V_SUSP); return; }
++    if (now < F.stall_until || !F.n || !ph_media_up(p)) return;
++    if (now < F.due + (p->f[F_BURST] > 1 ? (uint64_t)(p->f[F_BURST] - 1) * 20000 : 0)) return;          /* several at once: when the radio was busy */
++    while (F.due <= now) F.due += ph_packet(p);
++}
++static void ph_state_line(char *b, size_t room)
++{
++    struct chan *c = ch_role(&PE[PHONE], R_AVCTP);
++    snprintf(b, room, " stream=%s playing=%d song=%d buttons=%s keys=%lu lastkey=%s packets=%lu lost=%lu found=\"%s\"", AVST[PE[PHONE].av.st], F.playing, F.song + 1, c && c->st == C_OPEN ? "up" : "none", F.keys, F.lastkey[0] ? F.lastkey : "-", F.pkts, F.lost, F.found);
++}
+diff --git a/src/tests/g2bt_host.c b/src/tests/g2bt_host.c
+index 11648fd..b01b70f 100644
+--- a/src/tests/g2bt_host.c
++++ b/src/tests/g2bt_host.c
+@@ -13,6 +13,7 @@
+ #include <string.h>
+ #include <sys/socket.h>
+ #include <sys/stat.h>
++#include <time.h>
+ #include <unistd.h>
+ #define NEO_DIR "."
+ 

@@ -1,0 +1,94 @@
+name: Take in a submitted mod
+
+# An issue "Mod: ..." becomes a pull request, and its author gets an answer in the issue (docs/MODS_REVIEW.md, "On GitHub").
+# The first job handles a stranger's files and has no login that could change anything; nothing of a mod is run, its program is only
+# compiled. The second one looks at the files again and opens the pull request. Nobody has reviewed the mod then.
+
+on:
+  issues:
+    types: [opened, edited, reopened]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Number of the issue (to check it again)
+        required: true
+        type: number
+
+permissions: {}
+
+env:
+  ISSUE: ${{ github.event.issue.number || inputs.issue }}
+
+concurrency:
+  group: mods-intake-${{ github.event.issue.number || inputs.issue }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.issue.body, 'files_sha256') || startsWith(github.event.issue.title, 'Mod')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      mod: ${{ steps.read.outputs.mod }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v5
+        with: { ref: main, persist-credentials: false }
+
+      - name: Read the issue
+        id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE" > "$RUNNER_TEMP/issue.json"
+          python3 plugins/halo_os/mods_github.py submission "$RUNNER_TEMP/issue.json"
+
+      - name: Get the Android NDK r25b
+        if: steps.read.outputs.mod == '1' && steps.read.outputs.compiler == '1'
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;25.1.8937393" > /dev/null
+          echo "HALO_NDK_BIN=$ANDROID_HOME/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_ENV"
+
+      - name: Get the files, compile, check
+        if: steps.read.outputs.mod == '1'
+        run: |
+          mkdir -p "$RUNNER_TEMP/mod/files"
+          python3 plugins/halo_os/mods_github.py fetch "$RUNNER_TEMP/mod/files" "$RUNNER_TEMP/issue.json"
+          tar -C "$RUNNER_TEMP" -cf "$RUNNER_TEMP/mod.tar" mod
+
+      - name: Hand them to the next job
+        if: steps.read.outputs.mod == '1'
+        uses: actions/upload-artifact@v4
+        with: { name: mod, path: "${{ runner.temp }}/mod.tar", retention-days: 5 }
+
+  answer:
+    needs: check
+    if: ${{ !cancelled() && needs.check.outputs.mod == '1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      statuses: write
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v5
+        with: { ref: main, fetch-depth: 0, persist-credentials: false }
+
+      - name: Get the files
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with: { name: mod, path: "${{ runner.temp }}" }
+
+      - name: Open the pull request, answer in the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh auth setup-git
+          [ ! -f "$RUNNER_TEMP/mod.tar" ] || tar -C "$RUNNER_TEMP" --no-same-owner --no-same-permissions -xf "$RUNNER_TEMP/mod.tar"
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE" > "$RUNNER_TEMP/issue.json"
+          python3 plugins/halo_os/mods_github.py open "$RUNNER_TEMP/mod/files" "$RUNNER_TEMP/issue.json"

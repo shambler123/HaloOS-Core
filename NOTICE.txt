@@ -1,0 +1,16 @@
+HaloOS Core
+Copyright (c) 2026 the HaloOS authors
+https://github.com/shambler123/HaloOS-Core
+
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+This Source Code Form is "Incompatible With Secondary Licenses", as
+defined by the Mozilla Public License, v. 2.0.
+
+The two notices above hold for every file of this repository that does not name another licence, also for a file that
+cannot carry them itself (a picture, a sound, a file without comments). LICENSE.txt has the text of the licence.
+
+Parts under another licence say so themselves: the third-party parts, the header for mods (plugins/halo_os/sdk/) and
+every mod in mods/. README.md lists them.

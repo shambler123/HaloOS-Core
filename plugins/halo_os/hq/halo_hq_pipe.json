@@ -1,0 +1,41 @@
+{
+    "Edges": [
+        { "fromNode": 0, "fromPort": 0, "toNode": 1, "toPort": 0 },
+        { "fromNode": 1, "fromPort": 1, "toNode": 2, "toPort": 0 }
+    ],
+    "Nodes": [
+        {
+            "name": "OMX.dji.video_reader.mdc",
+            "nodeId": 0,
+            "role": "source",
+            "parameter": {
+                "url": "{\"channel_id\":1,\"device\":\"local_mdc\",\"name\":\"zv900_liveview_lcdc_chn\",\"type\":0}",
+                "portDef": [
+                    { "portIndex": 0, "width": 1920, "height": 1080, "colorFormat": "YUV420SP", "framerate": 3932160, "bufferCount": 6 }
+                ]
+            }
+        },
+        {
+            "name": "OMX.dji.video_encoder.avc.vc8000e",
+            "nodeId": 1,
+            "role": "filter",
+            "parameter": {
+                "portDef": [
+                    { "portIndex": 0, "width": 1920, "height": 1080, "colorFormat": "YUV420SP", "framerate": 3932160 },
+                    { "portIndex": 1, "width": 1920, "height": 1080, "colorFormat": "YUV420SP", "codec": "avc", "vencMode": "storage", "framerate": 3932160, "bitRate": 40000000 }
+                ]
+            }
+        },
+        {
+            "name": "OMX.dji.iv_renderer.avc.mdc_sender",
+            "nodeId": 2,
+            "role": "sink",
+            "parameter": {
+                "url": "{\"channel_id\":1,\"device\":\"local_mdc\",\"name\":\"halo_hq_chn\",\"type\":0}",
+                "portDef": [
+                    { "portIndex": 0, "width": 1920, "height": 1080, "colorFormat": "YUV420SP", "codec": "avc" }
+                ]
+            }
+        }
+    ]
+}

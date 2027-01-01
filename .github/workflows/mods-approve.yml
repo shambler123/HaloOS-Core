@@ -1,0 +1,68 @@
+name: Approve a mod
+
+# A reviewer approves a mod with the label "approve mod" on its pull request; no computer needed (docs/MODS_REVIEW.md, "On GitHub").
+# The job writes the name of whoever set the label, and nobody else's, for exactly the files of that commit. This file, the script and the list of
+# reviewers are those of main, not those of the pull request, and nothing of the pull request is run.
+# No person's assistant and no script sets this label: it says that a human has read the files.
+
+on:
+  pull_request_target:
+    types: [labeled]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: mods-approve-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  # without a login: a stranger's source goes through the compiler once more
+  rebuild:
+    if: github.event.label.name == 'approve mod' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'mod/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out main (the script)
+        uses: actions/checkout@v5
+        with: { ref: main, path: main, persist-credentials: false }
+
+      - name: Check out the pull request, as it was when the label was set (only files to look at)
+        uses: actions/checkout@v5
+        with: { ref: "${{ github.event.pull_request.head.sha }}", path: pr, persist-credentials: false }
+
+      - name: Compile the program again and compare
+        env:
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          mod=${BRANCH#mod/}
+          if grep -q '^ *"built_by": "github-actions"' pr/mods/catalogue.json; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;25.1.8937393" > /dev/null
+            export HALO_NDK_BIN="$ANDROID_HOME/ndk/25.1.8937393/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          fi
+          python3 main/plugins/halo_os/mods_github.py rebuild pr/mods "$mod"
+
+  approve:
+    needs: rebuild
+    if: ${{ !cancelled() && needs.rebuild.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      statuses: write
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v5
+        with: { ref: main, fetch-depth: 0, persist-credentials: false }
+
+      - name: Write the reviewer's name
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REBUILT: ${{ needs.rebuild.result }}
+        run: |
+          gh auth setup-git
+          python3 plugins/halo_os/mods_github.py approve "$GITHUB_EVENT_PATH"

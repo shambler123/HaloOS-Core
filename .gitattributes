@@ -1,0 +1,23 @@
+# Files that run or are parsed on the goggles: always LF, also in Windows checkouts
+# (mksh rejects CRLF scripts; see docs/BOOT_HOOK_TEST.md).
+*.sh   text eol=lf
+*.cil  text eol=lf
+*.rc   text eol=lf
+*.json text eol=lf
+
+# Mods: the goggles read these as they are, and their SHA-256 goes into the catalogue (docs/MODS.md).
+mod.conf    text eol=lf
+*.halotheme text eol=lf
+
+# The Windows USB driver setup: Windows line ends in every checkout (cmd.exe and Windows PowerShell read them).
+tools/windows_usb_driver/*.cmd text eol=crlf
+tools/windows_usb_driver/*.ps1 text eol=crlf
+
+# The Analog parts named in plugins/halo_os/p1/PARTS are checked by SHA-256 at every build: the same bytes in every checkout.
+plugins/halo_os/p1/**            -text
+plugins/halo_os/p1_rowd/**       text eol=lf
+plugins/halo_os/halo_analog_*.h  text eol=lf
+plugins/halo_os/halo_analog_scan.c text eol=lf
+plugins/halo_os/halo_p1_mbox.h   text eol=lf
+plugins/halo_os/halo_p1_scan.h   text eol=lf
+plugins/halo_os/halo_panel_lock.h text eol=lf

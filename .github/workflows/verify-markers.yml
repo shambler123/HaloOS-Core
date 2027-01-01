@@ -1,0 +1,55 @@
+# Checks every pull request: origin markers, credit and licence intact, protected files unchanged, every box of the
+# checklist ticked (the strict origin rule among them), every commit signed and carrying the Human-Verified-By and
+# No-AI-Slop trailers, no left-over text from an AI chat.
+# The checker always comes from the target branch, so a pull request cannot change its own check.
+# A mod's pull request, made by the job mods-intake.yml, has a check "verify" of its own: mods_github.py sets it green when the
+# mod is approved. It has no checklist, and its files carry their author's licence and signature.
+name: verify-markers
+
+on:
+  pull_request:
+    branches: [main, dev]
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  verify:
+    if: ${{ !(startsWith(github.head_ref, 'mod/') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'github-actions[bot]') }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Target branch (holds the checker)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+      - name: Pull request
+        uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ github.event.pull_request.number }}/head
+          path: head
+          persist-credentials: false
+      - name: Origin markers and protected files
+        run: python3 base/tools/verify_markers.py check --root head --base base
+      - name: Checklist, with the strict origin rule
+        if: always()
+        run: |
+          gh api "repos/$REPO/pulls/$PR" > pull.json
+          python3 base/tools/verify_markers.py boxes pull.json
+      - name: Signed commits and human-verification trailers
+        if: always()
+        run: |
+          gh api "repos/$REPO/pulls/$PR/commits" --paginate --slurp > commits.json
+          python3 base/tools/verify_markers.py commits commits.json
+      - name: Left-over AI chat text
+        if: always()
+        run: |
+          gh api "repos/$REPO/pulls/$PR" -H "Accept: application/vnd.github.v3.diff" > pr.diff
+          python3 base/tools/verify_markers.py slop pr.diff

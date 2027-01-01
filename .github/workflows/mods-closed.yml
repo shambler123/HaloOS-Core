@@ -1,0 +1,36 @@
+name: A mod is merged or closed
+
+# Tells the author in the issue how it ended, and brings the other open mods onto the new catalogue (docs/MODS_REVIEW.md, "On GitHub").
+
+on:
+  pull_request_target:
+    types: [closed]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: mods-closed
+  cancel-in-progress: false
+
+jobs:
+  closed:
+    if: github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'mod/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      statuses: write
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v5
+        with: { ref: main, fetch-depth: 0, persist-credentials: false }
+
+      - name: Answer, and bring the others up to date
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh auth setup-git
+          python3 plugins/halo_os/mods_github.py closed "$GITHUB_EVENT_PATH"
