@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "serial": 2027010124,
-  "date": "2027-01-01",
+  "serial": 2027010202,
+  "date": "2027-01-02",
   "reviewers": [
     "shambler123",
     "TelefraggerRick"
@@ -61,6 +61,19 @@
         "Goggles Integra v01.11, HaloOS 0.9.206"
       ],
       "author_key": "5d0ef3e9dac86e15d1594feca84b609d2915e68e1df7a4cd0bb24567e28846e3"
+    },
+    {
+      "id": "shio_lyric",
+      "status": "active",
+      "reason": "",
+      "reviewed_by": [],
+      "files_sha256": "",
+      "tested_on": [],
+      "author_key": "2b5d9852923be116478b0a234abf77036dadcf688cd354f4aded26ed8434778a",
+      "source": "https://github.com/Jellyfish-shio/Shio-Lyric",
+      "commit": "c6e3fd0d02164369a268d67d7cea35d607e918fd",
+      "built_by": "github-actions",
+      "built_with": "Android NDK r25b: aarch64-linux-android28-clang -O2 -Wall -Wextra -o lyric_player lyric_player.c"
     }
   ]
 }
