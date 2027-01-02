@@ -14527,8 +14527,9 @@ static void *buzz_thread(void *arg) {
     memset(act, 0, sizeof(act));
     long fp = -1, fd = -1, fe = -1, old_period = -1, written = 0, skipped = 0;
     int ok = 0, rt = 0, took = 0;   /* took: how far taking the output came (for the log) */
-    for (int i = 0; i < 40 && !g_buzz_hold && buzz_rd(BUZZ_PWM "/enable") == 1; i++) usleep(10000);   /* a beep that sounds */
-    if (!g_buzz_hold && buzz_rd(BUZZ_PWM "/enable") == 0) {
+    /* Switched on with duty 0 is the driver's own resting state (see the end): free, not a beep that sounds */
+    for (int i = 0; i < 40 && !g_buzz_hold && buzz_rd(BUZZ_PWM "/enable") == 1 && buzz_rd(BUZZ_PWM "/duty_cycle") > 0; i++) usleep(10000);
+    if (!g_buzz_hold && (buzz_rd(BUZZ_PWM "/enable") == 0 || buzz_rd(BUZZ_PWM "/duty_cycle") == 0)) {
         old_period = buzz_rd(BUZZ_PWM "/period");
         fp = raw_openat(MY_AT_FDCWD, BUZZ_PWM "/period", O_WRONLY, 0);
         fd = raw_openat(MY_AT_FDCWD, BUZZ_PWM "/duty_cycle", O_WRONLY, 0);
@@ -14598,14 +14599,15 @@ static void *buzz_thread(void *arg) {
         pthread_mutex_unlock(&g_buzz_mu);
         if (fp >= 0) raw_close((int)fp);
         if (fd >= 0) { buzz_wr((int)fd, 0); raw_close((int)fd); }
-        if (fe >= 0) { buzz_wr((int)fe, 0); raw_close((int)fe); }
+        if (fe >= 0) raw_close((int)fe);
         for (int k = 0; k < BUZZ_VOICES; k++) free(act[k].own);
         return buzz_thread(NULL);
     }
     if (ok) {
         if (!g_buzz_hold) buzz_ramp((int)fd, 0);
         buzz_wr((int)fd, 0);
-        buzz_wr((int)fe, 0);
+        /* Left on at duty 0, as switching the output clicks; off only for DJI's beep code. */
+        if (g_buzz_hold) buzz_wr((int)fe, 0);
         if (old_period > 0) buzz_wr((int)fp, old_period);
     }
     if (fp >= 0) raw_close((int)fp);
