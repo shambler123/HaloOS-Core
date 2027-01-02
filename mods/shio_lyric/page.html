@@ -1,0 +1,1177 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+    <title>Shio-Lyric</title>
+    <style>
+      :root {
+        --bg: #06090e;
+        --glass: rgba(18,25,35,.76);
+        --bd: rgba(255,255,255,.09);
+        --fg: #f3f7fa;
+        --mut: #8f9fb0;
+        --acc: #5ce1e6;
+        --err: #ff6b7a;
+      }
+
+      * {
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      body {
+        margin: 0;
+        padding: 14px;
+        min-height: 100vh;
+        background: radial-gradient(circle at 14% 0%,rgba(92,225,230,.15),transparent 42%),radial-gradient(circle at 88% 8%,rgba(88,142,255,.12),transparent 40%),var(--bg);
+        color: var(--fg);
+        font-family: 'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+        font-size: 14px;
+        line-height: 1.45;
+      }
+
+      h1 {
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: -.2px;
+        margin: 2px 0 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .tag {
+        font-size: 12px;
+        font-weight: 600;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: rgba(92,225,230,.12);
+        color: var(--acc);
+        border: 1px solid rgba(92,225,230,.28);
+        backdrop-filter: blur(12px);
+      }
+
+      .tag.off {
+        background: rgba(255,107,122,.12);
+        color: var(--err);
+        border-color: rgba(255,107,122,.28);
+      }
+
+      .hright {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .langBtn {
+        padding: 4px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        border-radius: 999px;
+      }
+
+      .card {
+        background: var(--glass);
+        backdrop-filter: blur(20px);
+        -webkit-backdrop-filter: blur(20px);
+        border: 1px solid var(--bd);
+        border-radius: 20px;
+        padding: 14px;
+        margin-bottom: 12px;
+        box-shadow: 0 14px 34px rgba(0,0,0,.46);
+      }
+
+      .row {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+      }
+
+      .col {
+        flex: 1;
+        min-width: 0;
+      }
+
+      .cov {
+        width: 78px;
+        height: 78px;
+        border-radius: 14px;
+        background: linear-gradient(145deg,#131b26,#0b1016);
+        border: 1px solid rgba(255,255,255,.1);
+        box-shadow: 0 10px 22px rgba(0,0,0,.55);
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--mut);
+        font-size: 12px;
+        overflow: hidden;
+      }
+
+      .cov img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+
+      .t1 {
+        font-weight: 600;
+        font-size: 15px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .t2 {
+        color: var(--acc);
+        font-size: 16px;
+        font-weight: 700;
+        margin-top: 4px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .t3 {
+        color: var(--mut);
+        font-size: 13px;
+        margin-top: 3px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .btns {
+        display: flex;
+        gap: 8px;
+        margin-top: 12px;
+        flex-wrap: wrap;
+      }
+
+      button, label.btn {
+        appearance: none;
+        border: 1px solid var(--bd);
+        background: rgba(255,255,255,.06);
+        color: var(--fg);
+        padding: 9px 14px;
+        border-radius: 999px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: transform .12s,opacity .12s;
+      }
+
+      button.pri, label.btn.pri {
+        background: linear-gradient(135deg,#7df5d6,#5ce1e6);
+        color: #061014;
+        border-color: transparent;
+        box-shadow: 0 6px 18px rgba(92,225,230,.24);
+      }
+
+      button:active, label.btn:active {
+        transform: scale(.97);
+        opacity: .85;
+      }
+
+      input[type=file] {
+        display: none;
+      }
+
+      input[type=range] {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 100%;
+        height: 5px;
+        border-radius: 999px;
+        background: rgba(255,255,255,.14);
+        outline: none;
+        margin: 14px 0 6px;
+      }
+
+      input[type=range]::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow: 0 0 8px rgba(92,225,230,.8);
+        cursor: pointer;
+      }
+
+      .time {
+        display: flex;
+        justify-content: space-between;
+        font-size: 12px;
+        color: var(--mut);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .list {
+        max-height: 190px;
+        overflow-y: auto;
+        margin-top: 10px;
+        border-top: 1px solid var(--bd);
+      }
+
+      .item {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 9px 6px;
+        border-bottom: 1px solid rgba(255,255,255,.05);
+        cursor: pointer;
+      }
+
+      .item.act {
+        color: var(--acc);
+        font-weight: 600;
+      }
+
+      .item span.nm {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        padding-right: 8px;
+      }
+
+      .item span.lrc {
+        font-size: 11px;
+        color: var(--mut);
+        border: 1px solid var(--bd);
+        border-radius: 999px;
+        padding: 1px 7px;
+        flex-shrink: 0;
+      }
+
+      .fld {
+        width: 100%;
+        background: rgba(8,12,18,.72);
+        border: 1px solid var(--bd);
+        color: var(--fg);
+        border-radius: 12px;
+        padding: 9px 12px;
+        font-size: 13px;
+        margin-bottom: 8px;
+        outline: none;
+      }
+
+      .fld:focus {
+        border-color: rgba(92,225,230,.55);
+      }
+
+      .meta {
+        font-size: 12px;
+        color: var(--mut);
+        margin-bottom: 8px;
+      }
+
+      .pv {
+        width: 100%;
+        height: auto;
+        background: #070b10;
+        border: 1px solid var(--bd);
+        border-radius: 12px;
+        margin-top: 4px;
+      }
+
+    </style>
+  </head>
+  <body>
+    <h1><span>Shio-Lyric</span><span class="hright"><button id="langBtn" class="langBtn" type="button">EN</button><span id="connTag" class="tag off">连接中...</span></span></h1>
+    <div class="card">
+      <div class="meta" id="devInfo">等待连接</div>
+      <div class="row">
+        <div class="cov" id="covBox">无封面</div>
+        <div class="col">
+          <div class="t1" id="uiTitle">未加载曲目</div>
+          <div class="t2" id="uiLyric">请选择本地音乐与歌词</div>
+          <div class="t3" id="uiNext">MP3 / FLAC / M4A / OGG / WAV</div>
+        </div>
+      </div>
+      <input type="range" id="seekBar" min="0" max="1000" value="0">
+      <div class="time"><span id="curTime">00:00</span><span id="totTime">00:00</span></div>
+      <div class="btns">
+        <!-- 不写 accept：iOS Safari 会按音频类型过滤而置灰 .lrc；放宽选择后由脚本只接收音频与 .lrc -->
+        <label class="btn pri" id="pickLbl"><span id="pickTxt">选歌/歌词</span><input type="file" id="fileIn" multiple></label>
+        <button id="prevBtn">上一首</button>
+        <button id="playBtn" class="pri">播放</button>
+        <button id="nextBtn">下一首</button>
+        <label class="btn" id="covLbl"><span id="covTxt">换封面</span><input type="file" id="covIn" accept="image/*"></label>
+        <button id="clrBtn">清空</button>
+      </div>
+      <div class="list" id="plist"></div>
+    </div>
+    <div class="card">
+      <div class="meta" id="previewTitle">画面预览</div>
+      <canvas id="maskCvs" class="pv" width="484" height="94"></canvas>
+    </div>
+    <div class="card">
+      <div class="meta" id="manualTitle">手动推送</div>
+      <input class="fld" id="mTitle" placeholder="歌名 · 歌手" value="晴天 · 周杰伦">
+      <input class="fld" id="mLyric" placeholder="当前高亮歌词" value="刮风这天 我试过握着你手">
+      <input class="fld" id="mNext" placeholder="下一句预告" value="但偏偏 雨渐渐 大到我看你不见">
+      <div class="btns">
+        <button id="mPushBtn" class="pri">立即推送到眼镜</button>
+        <button id="mClearCovBtn">清除封面</button>
+      </div>
+    </div>
+    <audio id="aud" preload="metadata"></audio>
+    <script>
+      const FONT = "'PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif";
+      const $ = id => document.getElementById(id);
+      const aud = $('aud'), maskCvs = $('maskCvs'), mCtx = maskCvs.getContext('2d', {willReadFrequently: true});
+      const covCvs = document.createElement('canvas');
+      covCvs.width = 104;
+      covCvs.height = 104;
+      const cCtx = covCvs.getContext('2d', {willReadFrequently: true});
+      const maskBytes = new Uint8Array(22748), covBytes = new Uint8Array(21632);
+      let tracks = [], lrcMap = {}, curIdx = -1, lastCmdSeq = -1, devCovId = 0, lastSentCovId = 0, curCovId = 0;
+      let devCoverOn = true, devClockOn = true, pingTick = 0, coverEpoch = 0, covImgUrl = null, manualPush = false;
+      let lastMaskKey = '', curTitle = '', curLyric = '', curNext = '', seeking = false, busySync = false, pendSync = false;
+      const I18N = {
+        zh: {
+          connecting: '连接中...',
+          waiting: '等待连接',
+          offline: '离线',
+          connected: '已连接',
+          synced: '已同步',
+          hidden: '已隐藏',
+          flightHidden: '飞行隐藏',
+          noCover: '无封面',
+          noTrack: '未加载曲目',
+          pickPrompt: '请选择本地音乐与歌词',
+          formats: 'MP3 / FLAC / M4A / OGG / WAV',
+          formatsFull: '支持 MP3 / M4A / FLAC / OGG / WAV',
+          pickBtn: '选歌/歌词',
+          prevBtn: '上一首',
+          playBtn: '播放',
+          pauseBtn: '暂停',
+          nextBtn: '下一首',
+          covBtn: '换封面',
+          clrBtn: '清空',
+          preview: '画面预览',
+          manual: '手动推送',
+          phTitle: '歌名 · 歌手',
+          phLyric: '当前高亮歌词',
+          phNext: '下一句预告',
+          defTitle: '晴天 · 周杰伦',
+          defLyric: '刮风这天 我试过握着你手',
+          defNext: '但偏偏 雨渐渐 大到我看你不见',
+          pushBtn: '立即推送到眼镜',
+          clrCovBtn: '清除封面',
+          noLrc: '(无本地/内嵌歌词)',
+          lrcTag: 'LRC',
+          noLrcTag: '无词',
+          manualFallback: '手动推送',
+          theme: '主题',
+          motion: '动效',
+          clock: '时钟',
+          on: '开',
+          off: '关',
+          initSub: '纯蓝牙或局域网推流',
+          toggleBtn: 'EN'
+        },
+        en: {
+          connecting: 'Connecting...',
+          waiting: 'Waiting...',
+          offline: 'Offline',
+          connected: 'Connected',
+          synced: 'Synced',
+          hidden: 'Hidden',
+          flightHidden: 'Flight hidden',
+          noCover: 'No cover',
+          noTrack: 'No track loaded',
+          pickPrompt: 'Select local audio & .lrc files',
+          formats: 'MP3 / FLAC / M4A / OGG / WAV',
+          formatsFull: 'Supports MP3 / M4A / FLAC / OGG / WAV',
+          pickBtn: 'Audio / LRC',
+          prevBtn: 'Prev',
+          playBtn: 'Play',
+          pauseBtn: 'Pause',
+          nextBtn: 'Next',
+          covBtn: 'Cover',
+          clrBtn: 'Clear',
+          preview: 'Preview',
+          manual: 'Manual push',
+          phTitle: 'Title · Artist',
+          phLyric: 'Current lyric line',
+          phNext: 'Next lyric line',
+          defTitle: 'Sunny Day · Demo',
+          defLyric: 'Holding your hand in the wind',
+          defNext: 'Rain falls softly across the sky',
+          pushBtn: 'Push to goggles',
+          clrCovBtn: 'Clear cover',
+          noLrc: '(No local / embedded lyrics)',
+          lrcTag: 'LRC',
+          noLrcTag: 'No LRC',
+          manualFallback: 'Manual push',
+          theme: 'Theme',
+          motion: 'Motion',
+          clock: 'Clock',
+          on: 'On',
+          off: 'Off',
+          initSub: 'Bluetooth or Wi-Fi LAN',
+          toggleBtn: '中文'
+        }
+      };
+      let lang = 'en';
+      try {
+        const saved = localStorage.getItem('shio_lang');
+        if (saved === 'zh' || saved === 'en') lang = saved;
+        else lang = ((navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en');
+      } catch (e) {
+        lang = ((navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en');
+      }
+      const T = k => (I18N[lang] && I18N[lang][k]) || I18N.en[k] || k;
+      let lastPing = null, lastConnKey = 'connecting', lastConnOff = true, manualEdited = false;
+      function setConn(key, isOff) {
+        lastConnKey = key;
+        lastConnOff = !!isOff;
+        $('connTag').textContent = T(key);
+        $('connTag').className = isOff ? 'tag off' : 'tag';
+      }
+      function renderDevInfo(r) {
+        if (!r || !r.ok) {
+          $('devInfo').textContent = (lastConnKey === 'offline') ? T('offline') : T('waiting');
+          return;
+        }
+        $('devInfo').textContent = T('theme') + ': ' + (r.theme || (r.style === 'float' ? 'Float' : 'Gold')) +
+          ' | ' + T('motion') + ': ' + (r.anim_on ? T('on') : T('off')) +
+          ' | ' + T('clock') + ': ' + (devClockOn ? T('on') : T('off'));
+      }
+      function applyLang() {
+        document.documentElement.lang = (lang === 'zh' ? 'zh-CN' : 'en');
+        $('langBtn').textContent = T('toggleBtn');
+        $('pickTxt').textContent = T('pickBtn');
+        $('prevBtn').textContent = T('prevBtn');
+        $('nextBtn').textContent = T('nextBtn');
+        $('covTxt').textContent = T('covBtn');
+        $('clrBtn').textContent = T('clrBtn');
+        $('previewTitle').textContent = T('preview');
+        $('manualTitle').textContent = T('manual');
+        $('mPushBtn').textContent = T('pushBtn');
+        $('mClearCovBtn').textContent = T('clrCovBtn');
+        $('mTitle').placeholder = T('phTitle');
+        $('mLyric').placeholder = T('phLyric');
+        $('mNext').placeholder = T('phNext');
+        if (!manualEdited) {
+          $('mTitle').value = T('defTitle');
+          $('mLyric').value = T('defLyric');
+          $('mNext').value = T('defNext');
+        }
+        setConn(lastConnKey, lastConnOff);
+        renderDevInfo(lastPing);
+        if (!curCovId) $('covBox').textContent = T('noCover');
+        if (curIdx >= 0 && !manualPush) {
+          refreshLyric();
+        } else {
+          if (manualPush) {
+            $('uiTitle').textContent = curTitle || T('manualFallback');
+            $('uiLyric').textContent = curLyric;
+            $('uiNext').textContent = curNext;
+          } else {
+            $('uiTitle').textContent = T('noTrack');
+            $('uiLyric').textContent = T('pickPrompt');
+            $('uiNext').textContent = T('formats');
+            renderMask('Shio-Lyric', T('waiting'), T('initSub'));
+          }
+          $('playBtn').textContent = aud.paused ? T('playBtn') : T('pauseBtn');
+        }
+        drawList();
+      }
+      function fmt(ms) {
+        ms = Math.max(0, Math.floor(ms / 1000));
+        let m = Math.floor(ms / 60), s = ms % 60;
+        if (m > 99) m = 99;
+        return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+      }
+      function baseKey(n) {
+        return n.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '').trim().toLowerCase();
+      }
+      function parseLrc(txt) {
+        const lines = [], meta = {ti: '', ar: '', off: 0};
+        const plain = [];
+        for (const raw of txt.split(/\r?\n/)) {
+          const s = raw.trim();
+          if (!s) continue;
+          let m = s.match(/^\[(ti|ar|offset):(.*)\]$/i);
+          if (m) {
+            const k = m[1].toLowerCase(), v = m[2].trim();
+            if (k === 'ti') meta.ti = v;
+            else if (k === 'ar') meta.ar = v;
+            else meta.off = parseInt(v, 10) || 0;
+            continue;
+          }
+          const ts = [];
+          let rest = s;
+          const re = /\[(\d{1,3}):(\d{1,2})(?:\.(\d{1,3}))?\]/g;
+          let r;
+          while ((r = re.exec(s)) !== null) {
+            const mm = +r[1], ss = +r[2], f = r[3] || '0';
+            const ms = mm * 60000 + ss * 1000 + parseInt(f.padEnd(3, '0').slice(0, 3), 10);
+            ts.push(ms);
+            rest = s.slice(re.lastIndex);
+          }
+          rest = rest.trim();
+          if (ts.length) {
+            for (const t of ts) lines.push({t: Math.max(0, t + meta.off), s: rest});
+          } else if (!/^\[[a-z]+:.*\]$/i.test(s)) {
+            plain.push(s);
+          }
+        }
+        if (!lines.length && plain.length) {
+          plain.forEach((s, i) => lines.push({t: i * 4000, s, tr: ''}));
+          return {lines, meta};
+        }
+        lines.sort((a, b) => a.t - b.t);
+        const merged = [];
+        for (const it of lines) {
+          const prev = merged.length ? merged[merged.length - 1] : null;
+          if (prev && Math.abs(it.t - prev.t) <= 50) {
+            if (!prev.s && it.s) prev.s = it.s;
+            else if (prev.s && it.s && !prev.tr) prev.tr = it.s;
+          } else merged.push({t: it.t, s: it.s, tr: ''});
+        }
+        return {lines: merged, meta};
+      }
+      function u32be(b, o) {
+        return ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
+      }
+      function u32le(b, o) {
+        return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+      }
+      function ss32(b, o) {
+        return ((b[o] & 0x7f) << 21) | ((b[o + 1] & 0x7f) << 14) | ((b[o + 2] & 0x7f) << 7) | (b[o + 3] & 0x7f);
+      }
+      function deunsync(u) {
+        const out = [];
+        for (let i = 0; i < u.length; i++) {
+          out.push(u[i]);
+          if (u[i] === 0xff && i + 1 < u.length && u[i + 1] === 0x00) i++;
+        }
+        return new Uint8Array(out);
+      }
+      function skipStr(u, p, enc) {
+        const u16 = (enc === 1 || enc === 2);
+        if (u16) {
+          while (p + 1 < u.length) {
+            if (u[p] === 0 && u[p + 1] === 0) return p + 2;
+            p += 2;
+          }
+          return u.length;
+        }
+        while (p < u.length) {
+          if (u[p] === 0) return p + 1;
+          p++;
+        }
+        return u.length;
+      }
+      function decTxt(u, enc) {
+        if (!u.length) return '';
+        try {
+          if (enc === 1 || enc === 2) return new TextDecoder(enc === 1 ? 'utf-16' : 'utf-16be').decode(u).replace(/\0+$/, '');
+          if (enc === 3) return new TextDecoder('utf-8').decode(u).replace(/\0+$/, '');
+          return new TextDecoder('iso-8859-1').decode(u).replace(/\0+$/, '');
+        } catch (e) {
+          return '';
+        }
+      }
+      async function parseFLAC(file) {
+        const res = {cov: null, ti: '', ar: '', lrc: ''};
+        const FLAC_SIG = 'fLaC', VORBIS_COMMENT = 4, METADATA_BLOCK_PICTURE = 6;
+        try {
+          const b = new Uint8Array(await file.slice(0, 4194304).arrayBuffer());
+          if (b.length < 8 || String.fromCharCode(b[0], b[1], b[2], b[3]) !== FLAC_SIG) return res;
+          let p = 4;
+          while (p + 4 <= b.length) {
+            const last = (b[p] & 0x80) !== 0, bt = b[p] & 0x7f;
+            const blen = (b[p + 1] << 16) | (b[p + 2] << 8) | b[p + 3];
+            p += 4;
+            if (p + blen > b.length) break;
+            const blk = b.subarray(p, p + blen);
+            p += blen;
+            if (bt === VORBIS_COMMENT && blk.length >= 8) {
+              let q = 0;
+              const vlen = u32le(blk, q);
+              q += 4;
+              if (q + vlen + 4 <= blk.length) {
+                q += vlen;
+                const cnt = u32le(blk, q);
+                q += 4;
+                for (let i = 0; i < cnt && q + 4 <= blk.length; i++) {
+                  const clen = u32le(blk, q);
+                  q += 4;
+                  if (q + clen > blk.length) break;
+                  const ent = decTxt(blk.subarray(q, q + clen), 3);
+                  q += clen;
+                  const eq = ent.indexOf('=');
+                  if (eq > 0) {
+                    const k = ent.slice(0, eq).toUpperCase(), v = ent.slice(eq + 1).trim();
+                    if (k === 'TITLE' && !res.ti) res.ti = v;
+                    else if (k === 'ARTIST' && !res.ar) res.ar = v;
+                    else if (k === 'LYRICS' || (k === 'UNSYNCEDLYRICS' && !res.lrc)) res.lrc = v;
+                  }
+                }
+              }
+            } else if (bt === METADATA_BLOCK_PICTURE && blk.length >= 32) {
+              let q = 0;
+              const ptype = u32be(blk, q);
+              q += 4;
+              const mlen = u32be(blk, q);
+              q += 4;
+              if (q + mlen + 4 <= blk.length) {
+                const mime = decTxt(blk.subarray(q, q + mlen), 3) || 'image/jpeg';
+                q += mlen;
+                const dlen = u32be(blk, q);
+                q += 4;
+                if (q + dlen + 20 <= blk.length) {
+                  q += dlen + 16;
+                  const plen = u32be(blk, q);
+                  q += 4;
+                  if (q + plen <= blk.length && (!res.cov || ptype === 3)) {
+                    res.cov = new Blob([blk.subarray(q, q + plen)], {type: mime});
+                  }
+                }
+              }
+            }
+            if (last) break;
+          }
+        } catch (e) {}
+        return res;
+      }
+      async function parseID3(file) {
+        const res = {cov: null, ti: '', ar: '', lrc: ''};
+        try {
+          const hd = new Uint8Array(await file.slice(0, 10).arrayBuffer());
+          if (hd.length < 10 || hd[0] !== 0x49 || hd[1] !== 0x44 || hd[2] !== 0x33) return res;
+          const ver = hd[3], fl = hd[5], tagSz = Math.min(ss32(hd, 6), 4194304);
+          let b = new Uint8Array(await file.slice(10, 10 + tagSz).arrayBuffer());
+          if ((fl & 0x80) && ver < 4) b = deunsync(b);
+          let p = 0;
+          if (ver === 4 && (fl & 0x40) && b.length >= 4) {
+            p += ss32(b, 0);
+          } else if (ver === 3 && (fl & 0x40) && b.length >= 4) {
+            p += 4 + u32be(b, 0);
+          }
+          while (p + (ver === 2 ? 6 : 10) <= b.length) {
+            if (b[p] === 0) break;
+            let id = '', fsz = 0, ff2 = 0;
+            if (ver === 2) {
+              id = String.fromCharCode(b[p], b[p + 1], b[p + 2]);
+              fsz = (b[p + 3] << 16) | (b[p + 4] << 8) | b[p + 5];
+              p += 6;
+            } else {
+              id = String.fromCharCode(b[p], b[p + 1], b[p + 2], b[p + 3]);
+              fsz = ver === 4 ? ss32(b, p + 4) : u32be(b, p + 4);
+              ff2 = b[p + 9];
+              p += 10;
+            }
+            if (fsz <= 0 || p + fsz > b.length) break;
+            let fr = b.subarray(p, p + fsz);
+            p += fsz;
+            if (ver === 4 && (ff2 & 0x02)) fr = deunsync(fr);
+            if (ver === 4 && (ff2 & 0x01) && fr.length >= 4) fr = fr.subarray(4);
+            if ((id === 'TIT2' || id === 'TT2') && fr.length > 1) res.ti = decTxt(fr.subarray(1), fr[0]).trim();
+            else if ((id === 'TPE1' || id === 'TP1') && fr.length > 1) res.ar = decTxt(fr.subarray(1), fr[0]).trim();
+            else if ((id === 'USLT' || id === 'ULT') && !res.lrc && fr.length > 4) {
+              const enc = fr[0];
+              let q = skipStr(fr, 4, enc);
+              if (q < fr.length) res.lrc = decTxt(fr.subarray(q), enc).trim();
+            } else if ((id === 'APIC' || id === 'PIC') && !res.cov && fr.length > 4) {
+              const enc = fr[0];
+              let q = 1, mime = 'image/jpeg';
+              if (id === 'PIC') {
+                const f3 = String.fromCharCode(fr[1], fr[2], fr[3]).toLowerCase();
+                mime = f3 === 'png' ? 'image/png' : 'image/jpeg';
+                q = 4;
+              } else {
+                const q0 = q;
+                q = skipStr(fr, q, 0);
+                const ms = decTxt(fr.subarray(q0, q - 1), 0);
+                if (ms && ms.includes('/')) mime = ms;
+              }
+              q++;
+              q = skipStr(fr, q, enc);
+              if (q < fr.length) res.cov = new Blob([fr.subarray(q)], {type: mime});
+            }
+          }
+        } catch (e) {}
+        return res;
+      }
+      async function parseMeta(file) {
+        try {
+          const hd = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+          if (hd.length >= 4 && hd[0] === 0x66 && hd[1] === 0x4c && hd[2] === 0x61 && hd[3] === 0x43) return await parseFLAC(file);
+          if (hd.length >= 3 && hd[0] === 0x49 && hd[1] === 0x44 && hd[2] === 0x33) return await parseID3(file);
+        } catch (e) {}
+        return {cov: null, ti: '', ar: '', lrc: ''};
+      }
+      function truncText(ctx, s, maxW) {
+        if (!s) return '';
+        if (ctx.measureText(s).width <= maxW) return s;
+        let lo = 0, hi = s.length;
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          if (ctx.measureText(s.slice(0, mid) + '...').width <= maxW) lo = mid;
+          else hi = mid - 1;
+        }
+        let cut = lo;
+        if (cut > 4) {
+          const sp = s.lastIndexOf(' ', cut);
+          if (sp > cut * 0.6) cut = sp;
+        }
+        return s.slice(0, cut).trimEnd() + '...';
+      }
+      function renderMask(t1, t2, t3) {
+        mCtx.clearRect(0, 0, 484, 94);
+        mCtx.fillStyle = '#FFFFFF';
+        mCtx.textBaseline = 'alphabetic';
+        mCtx.textAlign = 'left';
+        // 第 1 行宽度直接看本地当前是否有封面（curCovId>0），不再依赖滞后的 devCoverOn
+        const w1 = devClockOn ? (curCovId > 0 ? 404 : 464) : 476;
+        mCtx.font = '600 17px ' + FONT;
+        mCtx.fillText(truncText(mCtx, t1, w1), 4, 20);
+        mCtx.font = '700 22px ' + FONT;
+        mCtx.fillText(truncText(mCtx, t2, 476), 4, 53);
+        mCtx.font = '400 16px ' + FONT;
+        mCtx.fillText(truncText(mCtx, t3, 476), 4, 84);
+        const d = mCtx.getImageData(0, 0, 484, 94).data;
+        for (let i = 0, k = 0; k < 22748; k++, i += 8) {
+          maskBytes[k] = ((d[i + 3] >> 4) << 4) | (d[i + 7] >> 4);
+        }
+      }
+      async function encodeCover(blob) {
+        if (covImgUrl) {
+          URL.revokeObjectURL(covImgUrl);
+          covImgUrl = null;
+        }
+        if (!blob) {
+          curCovId = 0;
+          // 封面上传缓存一并归零，下次选到带封面的曲目（即使哈希与旧图相同）会重新上传
+          lastSentCovId = 0;
+          devCovId = 0;
+          $('covBox').textContent = T('noCover');
+          return;
+        }
+        let bmp = null, url = null;
+        try {
+          if (window.createImageBitmap) bmp = await createImageBitmap(blob);
+          else {
+            url = URL.createObjectURL(blob);
+            bmp = await new Promise((ok, no) => {
+              const im = new Image();
+              im.onload = () => ok(im);
+              im.onerror = no;
+              im.src = url;
+            });
+          }
+          const sw = bmp.width, sh = bmp.height, side = Math.min(sw, sh);
+          const sx = Math.floor((sw - side) / 2), sy = Math.floor((sh - side) / 2);
+          cCtx.clearRect(0, 0, 104, 104);
+          cCtx.drawImage(bmp, sx, sy, side, side, 0, 0, 104, 104);
+          const d = cCtx.getImageData(0, 0, 104, 104).data;
+          let h = 0x811c9dc5;
+          for (let i = 0, k = 0; i < d.length; i += 4, k += 2) {
+            const v = ((d[i] >> 3) << 11) | ((d[i + 1] >> 2) << 5) | (d[i + 2] >> 3);
+            const lo = v & 0xff, hi = (v >> 8) & 0xff;
+            covBytes[k] = lo;
+            covBytes[k + 1] = hi;
+            h ^= lo;
+            h = Math.imul(h, 0x01000193);
+            h ^= hi;
+            h = Math.imul(h, 0x01000193);
+          }
+          curCovId = (h >>> 0) || 1;
+          covImgUrl = url || URL.createObjectURL(blob);
+          url = null;
+          $('covBox').innerHTML = '<img src="' + covImgUrl + '">';
+        } catch (e) {
+          curCovId = 0;
+          $('covBox').textContent = T('noCover');
+        } finally {
+          if (url) URL.revokeObjectURL(url);
+          if (bmp && bmp.close) bmp.close();
+        }
+      }
+      function handleCmd(r) {
+        if (!r || typeof r.cmd_seq !== 'number') return;
+        if (lastCmdSeq < 0) {
+          lastCmdSeq = r.cmd_seq;
+          return;
+        }
+        if (r.cmd_seq > lastCmdSeq) {
+          lastCmdSeq = r.cmd_seq;
+          if (r.cmd === 'play_pause') {
+            if (aud.src) {
+              // 手机浏览器拦截自动播放（play() 被 reject）时立即回写 playing:false，避免眼镜停在“播放中”
+              if (aud.paused) aud.play().catch(() => { syncDevice(false); });
+              else aud.pause();
+            }
+          } else if (r.cmd === 'next') {
+            if (tracks.length) loadTrack((curIdx + 1) % tracks.length, true);
+          } else if (r.cmd === 'prev') {
+            if (tracks.length) loadTrack((curIdx - 1 + tracks.length) % tracks.length, true);
+          }
+        }
+      }
+      // 主动 ping 并应用结果；若请求发出后已有封面上传成功或本端清零（coverEpoch 变化），
+      // 迟到的 cover_id 是旧快照，不能回写 devCovId（否则刚同步好的封面会被判成未同步、重复上传）
+      async function pingDevice() {
+        const epoch = coverEpoch;
+        try {
+          const r = await fetch('/api/ping');
+          const j = await r.json();
+          if (j && epoch !== coverEpoch) j.cover_id = devCovId;
+          updatePingUI(j);
+        } catch (e) {
+          updatePingUI(null);
+        }
+      }
+      function updatePingUI(r) {
+        if (!r || !r.ok) {
+          lastPing = null;
+          setConn('offline', true);
+          return;
+        }
+        lastPing = r;
+        // hidden 可能是飞行 Hide 模式，也可能只是下拉/返回键隐藏了菜单；必须同时满足 in_flight 与 flight_mode==='hide'
+        // 才写“飞行隐藏”。in_flight 缺失（旧版 C 端字段未到达）时按普通“已隐藏”处理，不误报飞行态。
+        setConn(r.hidden ? ((r.in_flight && r.flight_mode === 'hide') ? 'flightHidden' : 'hidden') : 'connected', false);
+        devCovId = r.cover_id || 0;
+        if (typeof r.cover_on === 'boolean') devCoverOn = r.cover_on;
+        if (typeof r.clock_on === 'boolean') devClockOn = r.clock_on;
+        renderDevInfo(r);
+        handleCmd(r);
+      }
+      async function syncDevice(forceMask) {
+        if (busySync) {
+          pendSync = true;
+          return;
+        }
+        busySync = true;
+        try {
+          // 只与眼镜当前封面 ID 比较：切回原曲、或 Mod 重启后 devCovId 归零，都会自动重传封面
+          if (curCovId > 0 && curCovId !== devCovId) {
+            // 发送时锁定本次实际上传的封面 ID：await 期间 curCovId 可能被切歌/换封面改写，
+            // 成功后只能回写 sentId，否则会把尚未上传的新封面误记为已同步，pendSync 也不会再补传
+            const sentId = curCovId;
+            const cr = await fetch('/api/cover', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/octet-stream',
+                'X-Cover-Id': String(sentId)
+              },
+              body: covBytes
+            });
+            if (cr.ok) {
+              lastSentCovId = sentId;
+              devCovId = sentId;
+              coverEpoch++;
+            }
+          }
+          // mask 的关键输入与 renderMask 一致：封面宽度只看 curCovId>0（改这个 key，清封面后无需等 ping 就能重绘）
+          const mk = curTitle + '\n' + curLyric + '\n' + curNext + '\n' + (curCovId > 0 ? 1 : 0) + (devClockOn ? 1 : 0);
+          if (forceMask || mk !== lastMaskKey) {
+            renderMask(curTitle, curLyric, curNext);
+            const mr = await fetch('/api/text_mask', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/octet-stream'},
+              body: maskBytes
+            });
+            if (mr.ok) lastMaskKey = mk;
+          }
+          const st = {
+            playing: !!(aud.src && !aud.paused),
+            pos_ms: Math.floor((aud.currentTime || 0) * 1000),
+            dur_ms: Math.floor((aud.duration && isFinite(aud.duration) ? aud.duration : 0) * 1000),
+            cover_id: curCovId,
+            epoch_s: Math.floor(Date.now() / 1000),
+            tz_min: -new Date().getTimezoneOffset()
+          };
+          const sr = await fetch('/api/state', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(st)
+          });
+          if (sr.ok) {
+            // 眼镜已接受 cover_id:0 并清掉封面：本端同步清零，避免残留旧 ID 阻止下次重传
+            if (st.cover_id === 0) {
+              lastSentCovId = 0;
+              devCovId = 0;
+              coverEpoch++;
+            }
+            const j = await sr.json();
+            setConn('synced', false);
+            handleCmd(j);
+          }
+        } catch (e) {
+          setConn('offline', true);
+        } finally {
+          busySync = false;
+          if (pendSync) {
+            pendSync = false;
+            syncDevice(false);
+          }
+        }
+      }
+      function refreshLyric() {
+        const t = tracks[curIdx];
+        if (!t) return;
+        const ms = Math.floor((aud.currentTime || 0) * 1000);
+        curTitle = t.title;
+        $('uiTitle').textContent = curTitle;
+        if (!t.lrc || !t.lrc.length) {
+          curLyric = '';
+          curNext = '';
+          $('uiLyric').textContent = T('noLrc');
+          $('uiNext').textContent = t.artist || '';
+        } else {
+          const arr = t.lrc;
+          let lo = 0, hi = arr.length - 1, idx = -1;
+          while (lo <= hi) {
+            const mid = (lo + hi) >> 1;
+            if (arr[mid].t <= ms) {
+              idx = mid;
+              lo = mid + 1;
+            } else hi = mid - 1;
+          }
+          const baseIdx = idx >= 0 ? idx : 0, cur = arr[baseIdx];
+          curLyric = cur ? cur.s : '';
+          curNext = (cur && cur.tr) ? cur.tr : ((baseIdx + 1 < arr.length) ? arr[baseIdx + 1].s : '');
+          $('uiLyric').textContent = curLyric || '♪';
+          $('uiNext').textContent = curNext;
+        }
+        if (!seeking) {
+          const d = (aud.duration && isFinite(aud.duration)) ? aud.duration * 1000 : 0;
+          $('curTime').textContent = fmt(ms);
+          $('totTime').textContent = fmt(d);
+          $('seekBar').value = d > 0 ? Math.min(1000, Math.floor(ms * 1000 / d)) : 0;
+        }
+        $('playBtn').textContent = aud.paused ? T('playBtn') : T('pauseBtn');
+      }
+      function drawList() {
+        const el = $('plist');
+        el.innerHTML = '';
+        tracks.forEach((t, i) => {
+          const d = document.createElement('div');
+          d.className = 'item' + (i === curIdx ? ' act' : '');
+          // 歌名来自文件名/内嵌标签，拼进 innerHTML 前必须转义 & 与 <（& 先转，避免二次转义）
+          const nm = t.title.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+          d.innerHTML = '<span class="nm">' + (i + 1) + '. ' + nm +
+            '</span><span class="lrc">' + (t.lrc ? T('lrcTag') : T('noLrcTag')) + '</span>';
+          d.onclick = () => loadTrack(i, true);
+          el.appendChild(d);
+        });
+      }
+      async function loadTrack(i, autoPlay) {
+        if (i < 0 || i >= tracks.length) return;
+        manualPush = false;
+        curIdx = i;
+        const t = tracks[i];
+        if (t.url) URL.revokeObjectURL(t.url);
+        t.url = URL.createObjectURL(t.file);
+        aud.src = t.url;
+        if (!t.parsed) {
+          t.parsed = true;
+          const md = await parseMeta(t.file);
+          t.covBlob = md.cov;
+          t.embLrc = md.lrc || '';
+          if (md.ti) t.title = md.ar ? (md.ti + ' · ' + md.ar) : md.ti;
+          if (md.ar) t.artist = md.ar;
+          if (!t.lrc && t.embLrc) {
+            const pl = parseLrc(t.embLrc);
+            if (pl.lines.length) t.lrc = pl.lines;
+          }
+        }
+        await encodeCover(t.covBlob);
+        refreshLyric();
+        drawList();
+        syncDevice(true);
+        // 远程切歌（next/prev）没有用户手势，自动播放被拦截时同样回写 playing:false
+        if (autoPlay) aud.play().catch(() => { syncDevice(false); });
+      }
+      function pairLyrics() {
+        for (const t of tracks) {
+          const l = lrcMap[t.key];
+          if (l) {
+            t.lrc = l.lines;
+            if (!t.parsed && l.meta.ti) t.title = l.meta.ar ? (l.meta.ti + ' · ' + l.meta.ar) : l.meta.ti;
+          } else if (!t.lrc && t.embLrc) {
+            const pl = parseLrc(t.embLrc);
+            if (pl.lines.length) t.lrc = pl.lines;
+          }
+        }
+        drawList();
+      }
+      $('fileIn').onchange = async e => {
+        let added = false;
+        for (const f of e.target.files) {
+          if (/\.lrc$/i.test(f.name)) {
+            // .lrc：按 basename 关联同名音频（iOS 下文件选择不再受 accept 限制）
+            lrcMap[baseKey(f.name)] = parseLrc(await f.text());
+          } else if (f.type.startsWith('audio/') || /\.(mp3|m4a|flac|ogg|wav)$/i.test(f.name)) {
+            // 只接收音频（MIME 或扩展名），其余非音频/非 .lrc 文件（图片、文档等）直接忽略
+            const k = baseKey(f.name);
+            tracks.push({file: f, key: k, title: f.name.replace(/\.[^.]+$/, ''), artist: '', lrc: null,
+              covBlob: null, parsed: false, url: null});
+            added = true;
+          }
+        }
+        pairLyrics();
+        if (added && curIdx < 0 && tracks.length) await loadTrack(0, false);
+        else if (curIdx >= 0) {
+          refreshLyric();
+          syncDevice(false);
+        }
+        e.target.value = '';
+      };
+      $('covIn').onchange = async e => {
+        const f = e.target.files[0];
+        if (!f) return;
+        await encodeCover(f);
+        if (curIdx >= 0) tracks[curIdx].covBlob = f;
+        syncDevice(false);
+        e.target.value = '';
+      };
+      $('playBtn').onclick = () => {
+        manualPush = false;
+        if (!aud.src && tracks.length) {
+          loadTrack(0, true);
+          return;
+        }
+        // 用户手势下通常可播放；即使被策略/解码拒绝也回写 playing:false，避免状态残留
+        if (aud.paused) aud.play().catch(() => { syncDevice(false); });
+        else aud.pause();
+      };
+      $('nextBtn').onclick = () => {
+        if (tracks.length) loadTrack((curIdx + 1) % tracks.length, true);
+      };
+      $('prevBtn').onclick = () => {
+        if (tracks.length) loadTrack((curIdx - 1 + tracks.length) % tracks.length, true);
+      };
+      $('clrBtn').onclick = () => {
+        manualPush = false;
+        aud.pause();
+        aud.removeAttribute('src');
+        aud.load();
+        tracks.forEach(t => {
+          if (t.url) URL.revokeObjectURL(t.url);
+        });
+        tracks = [];
+        lrcMap = {};
+        curIdx = -1;
+        curCovId = 0;
+        lastSentCovId = 0;
+        devCovId = 0;
+        curTitle = '';
+        curLyric = '';
+        curNext = '';
+        $('uiTitle').textContent = T('noTrack');
+        $('uiLyric').textContent = T('pickPrompt');
+        $('uiNext').textContent = T('formatsFull');
+        $('playBtn').textContent = T('playBtn');
+        $('curTime').textContent = '00:00';
+        $('totTime').textContent = '00:00';
+        $('seekBar').value = 0;
+        $('covBox').textContent = T('noCover');
+        drawList();
+        syncDevice(true);
+      };
+      $('seekBar').oninput = () => {
+        seeking = true;
+      };
+      $('seekBar').onchange = () => {
+        seeking = false;
+        if (aud.duration && isFinite(aud.duration)) {
+          aud.currentTime = aud.duration * ($('seekBar').value / 1000);
+          refreshLyric();
+          syncDevice(false);
+        }
+      };
+      // 指针被取消 / 触摸被系统手势打断 / 失焦：结束拖动并把旋钮与时间显示恢复为真实播放状态
+      // （暂停时不会有 timeupdate，若不主动复位，旋钮会停在拖动值而时间仍是旧值）
+      const resetSeekUI = () => {
+        seeking = false;
+        const ms = Math.floor((aud.currentTime || 0) * 1000);
+        const d = (aud.duration && isFinite(aud.duration)) ? aud.duration * 1000 : 0;
+        $('curTime').textContent = fmt(ms);
+        $('totTime').textContent = fmt(d);
+        $('seekBar').value = d > 0 ? Math.min(1000, Math.floor(ms * 1000 / d)) : 0;
+      };
+      $('seekBar').onpointercancel = resetSeekUI;
+      $('seekBar').ontouchcancel = resetSeekUI;
+      $('seekBar').onblur = resetSeekUI;
+      $('mPushBtn').onclick = () => {
+        manualPush = true;
+        if (aud.src && !aud.paused) aud.pause();
+        curTitle = $('mTitle').value.trim();
+        curLyric = $('mLyric').value.trim();
+        curNext = $('mNext').value.trim();
+        $('uiTitle').textContent = curTitle || T('manualFallback');
+        $('uiLyric').textContent = curLyric;
+        $('uiNext').textContent = curNext;
+        $('playBtn').textContent = T('playBtn');
+        syncDevice(true);
+      };
+      $('mClearCovBtn').onclick = async () => {
+        await encodeCover(null);
+        // encodeCover(null) 已清零 curCovId/lastSentCovId/devCovId；此处再显式清零，随后 POST state{cover_id:0} 清眼镜封面
+        lastSentCovId = 0;
+        devCovId = 0;
+        syncDevice(false);
+      };
+      aud.ontimeupdate = () => {
+        const prevL = curLyric, prevN = curNext;
+        refreshLyric();
+        if (aud.src && !aud.paused && (curLyric !== prevL || curNext !== prevN)) {
+          syncDevice(false);
+        }
+      };
+      aud.onplay = () => {
+        manualPush = false;
+        refreshLyric();
+        syncDevice(false);
+      };
+      aud.onpause = () => {
+        if (!manualPush) {
+          refreshLyric();
+          syncDevice(false);
+        }
+      };
+      aud.onended = () => {
+        if (tracks.length > 1) loadTrack((curIdx + 1) % tracks.length, true);
+        else {
+          refreshLyric();
+          syncDevice(false);
+        }
+      };
+      setInterval(async () => {
+        if (aud.src && !aud.paused) {
+          refreshLyric();
+          syncDevice(false);
+        }
+        // 播放中也要低频 ping（每 3 个 333ms tick ≈ 1 秒一次）：Mod 重启后眼镜 cover_id 归零，
+        // ping 会把 devCovId 同步为 0，下一轮 syncDevice 的 curCovId>0 && curCovId!==devCovId 便会自动重传封面。
+        // 暂停时保持原有约 1 秒一次的 ping（用于接收手机端控制指令）；用 coverEpoch 丢弃上传期间迟到的旧快照。
+        if ((pingTick++ % 3) !== 0) return;
+        pingDevice();
+      }, 333);
+      $('mTitle').oninput = () => { manualEdited = true; };
+      $('mLyric').oninput = () => { manualEdited = true; };
+      $('mNext').oninput = () => { manualEdited = true; };
+      $('langBtn').onclick = () => {
+        lang = (lang === 'zh') ? 'en' : 'zh';
+        try { localStorage.setItem('shio_lang', lang); } catch (e) {}
+        applyLang();
+      };
+      applyLang();
+      pingDevice();
+    </script>
+  </body>
+</html>
